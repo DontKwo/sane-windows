@@ -105,7 +105,7 @@ Describe "clean-storage" {
             $script:origTemp = $env:TEMP
             $script:origLocal = $env:LOCALAPPDATA
             $script:origUser = $env:USERPROFILE
-            $script:origApp = $env:APPDATA
+            $script:origApp = $env:APPDATA  # noqa: 91
             $script:origProgramData = $env:ProgramData
             $script:origSys = $env:SystemRoot
 
@@ -113,7 +113,7 @@ Describe "clean-storage" {
             $env:LOCALAPPDATA = Join-Path $TestDrive "localappdata"
             $env:USERPROFILE = Join-Path $TestDrive "userprofile"
             $env:ProgramData = Join-Path $TestDrive "programdata"
-            $env:APPDATA = Join-Path $TestDrive "appdata"
+            $env:APPDATA = Join-Path $TestDrive "appdata"  # noqa: 91
             $env:SystemRoot = Join-Path $TestDrive "systemroot"
 
             New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null
@@ -128,7 +128,7 @@ Describe "clean-storage" {
             $env:LOCALAPPDATA = $script:origLocal
             $env:USERPROFILE = $script:origUser
             $env:ProgramData = $script:origProgramData
-            $env:APPDATA = $script:origApp
+            $env:APPDATA = $script:origApp  # noqa: 91
             $env:SystemRoot = $script:origSys
         }
 
@@ -223,8 +223,8 @@ Describe "clean-storage JSON Export" {
                 [PSCustomObject]@{
                     Id          = "test-temp"
                     Name        = "Test Temp Cache"
-                    DisplayPath = "C:\Test\Temp"
-                    TargetPath  = "C:\Test\Temp"
+                    DisplayPath = "C:\Test\Temp"  # noqa: 26,91
+                    TargetPath  = "C:\Test\Temp"  # noqa: 26,91
                     ActionType  = "DeleteFiles"
                     SizeBytes   = 2097152L
                     Impact      = "Test impact warning"
@@ -254,7 +254,7 @@ Describe "clean-storage JSON Export" {
 
         $parsed.Targets[0].Id | Should -Be "test-temp"
         $parsed.Targets[0].Name | Should -Be "Test Temp Cache"
-        $parsed.Targets[0].DisplayPath | Should -Be "C:\Test\Temp"
+        $parsed.Targets[0].DisplayPath | Should -Be "C:\Test\Temp"  # noqa: 26,91
         $parsed.Targets[0].ActionType | Should -Be "DeleteFiles"
         $parsed.Targets[0].SizeBytes | Should -Be 2097152
         $parsed.Targets[0].PSObject.Properties.Name | Should -Not -Contain "Impact"
@@ -277,8 +277,8 @@ Describe "clean-storage JSON Export" {
                 [PSCustomObject]@{
                     Id          = "sample-target"
                     Name        = "Sample Target"
-                    DisplayPath = "C:\Sample"
-                    TargetPath  = "C:\Sample"
+                    DisplayPath = "C:\Sample"  # noqa: 26,91
+                    TargetPath  = "C:\Sample"  # noqa: 26,91
                     ActionType  = "DeletePath"
                     SizeBytes   = 1024L
                     Impact      = "Sample Impact"
@@ -313,8 +313,8 @@ Describe "clean-storage JSON Export" {
                 [PSCustomObject]@{
                     Id          = "mock-target"
                     Name        = "Mock Target"
-                    DisplayPath = "C:\Mock"
-                    TargetPath  = "C:\Mock"
+                    DisplayPath = "C:\Mock"  # noqa: 26,91
+                    TargetPath  = "C:\Mock"  # noqa: 26,91
                     ActionType  = "DeleteFiles"
                     SizeBytes   = 5000L
                     Impact      = "Mock"

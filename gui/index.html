@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sane Windows</title>
+  <link rel="stylesheet" href="/theme.css" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -18,12 +19,12 @@
       </div>
 
       <nav class="tab-bar" aria-label="Primary views">
-        <button type="button" class="tab-btn active" data-testid="tabs.tweaks">System Tweaks</button>
-        <button type="button" class="tab-btn" data-testid="tabs.cleanup">Disk Cleanup</button>
-        <button type="button" class="tab-btn" data-testid="tabs.tooling">Tooling Check</button>
+        <button type="button" class="tab-btn active" id="tabs.tweaks" data-testid="tabs.tweaks">System Tweaks</button>
+        <button type="button" class="tab-btn" id="tabs.cleanup" data-testid="tabs.cleanup">Disk Cleanup</button>
+        <button type="button" class="tab-btn" id="tabs.tooling" data-testid="tabs.tooling">Tooling Check</button>
       </nav>
 
-      <button type="button" class="btn-secondary" data-testid="header.theme_toggle">Light Theme</button>
+      <button type="button" class="btn-secondary" id="header.theme_toggle" data-testid="header.theme_toggle">Light Theme</button>
     </header>
 
     <div id="statusBanner" class="status-banner" role="status" aria-live="polite">
@@ -34,7 +35,7 @@
       <section id="panelTweaks" class="panel active" aria-label="System Tweaks">
         <div class="toolbar">
           <input
-            id="tweaksSearch"
+            id="tweaks.search_input"
             class="search-input"
             type="search"
             placeholder="Filter settings..."
@@ -42,16 +43,16 @@
             data-testid="tweaks.search_input"
           />
           <div class="toolbar-actions">
-            <button type="button" class="btn-secondary" data-testid="tweaks.save_btn">Save Config</button>
-            <button type="button" class="btn-secondary" data-testid="tweaks.preview_btn">Preview Diffs (-WhatIf)</button>
-            <button type="button" class="btn-primary" data-testid="tweaks.apply_btn">Snapshot &amp; Apply</button>
+            <button type="button" class="btn-secondary" id="tweaks.save_btn" data-testid="tweaks.save_btn">Save Config</button>
+            <button type="button" class="btn-secondary" id="tweaks.preview_btn" data-testid="tweaks.preview_btn">Preview Diffs (-WhatIf)</button>
+            <button type="button" class="btn-primary" id="tweaks.apply_btn" data-testid="tweaks.apply_btn">Snapshot &amp; Apply</button>
           </div>
         </div>
 
         <div class="snapshot-bar">
           <label for="tweaks.snapshot_select">Rollback Snapshot:</label>
           <select id="tweaks.snapshot_select" class="select-input" data-testid="tweaks.snapshot_select"></select>
-          <button type="button" class="btn-danger" data-testid="tweaks.revert_btn">Revert Snapshot</button>
+          <button type="button" class="btn-danger" id="tweaks.revert_btn" data-testid="tweaks.revert_btn">Revert Snapshot</button>
         </div>
 
         <div id="tweaksDiffCard" class="card" hidden>
@@ -65,9 +66,9 @@
       <section id="panelCleanup" class="panel" aria-label="Disk Cleanup" hidden>
         <div class="toolbar">
           <div class="field-inline">
-            <label for="minAgeInput">Preserve recent files (days):</label>
+            <label for="cleanup.min_age_input">Preserve recent files (days):</label>
             <input
-              id="minAgeSlider"
+              id="cleanup.min_age_slider"
               class="range-input"
               type="range"
               min="0"
@@ -77,9 +78,10 @@
               data-testid="cleanup.min_age_slider"
             />
             <input
-              id="minAgeInput"
+              id="cleanup.min_age_input"
               class="number-input"
               type="number"
+              onwheel="this.blur()"
               min="0"
               max="365"
               value="0"
@@ -87,8 +89,8 @@
             />
           </div>
           <div class="toolbar-actions">
-            <button type="button" class="btn-secondary" data-testid="cleanup.scan_btn">Scan Caches</button>
-            <button type="button" class="btn-danger" data-testid="cleanup.clean_btn">Clean Selected</button>
+            <button type="button" class="btn-secondary" id="cleanup.scan_btn" data-testid="cleanup.scan_btn">Scan Caches</button>
+            <button type="button" class="btn-danger" id="cleanup.clean_btn" data-testid="cleanup.clean_btn">Clean Selected</button>
           </div>
         </div>
 
@@ -110,11 +112,11 @@
 
       <section id="panelTooling" class="panel" aria-label="Tooling Check" hidden>
         <div class="toolbar">
-          <div class="muted">Diagnose, install, or update git, uv, python, pnpm, npm, cargo, docker, and wsl.</div>
+          <div class="muted">Diagnose, install, or update git, uv, python, pnpm, npm, cargo, docker, wsl, grep, and nano.</div>
           <div class="toolbar-actions">
-            <button type="button" class="btn-secondary" data-testid="tooling.refresh_btn">Refresh Diagnostics</button>
-            <button type="button" class="btn-secondary" data-testid="tooling.install_btn">Install Missing</button>
-            <button type="button" class="btn-primary" data-testid="tooling.update_btn">Update Installed</button>
+            <button type="button" class="btn-secondary" id="tooling.refresh_btn" data-testid="tooling.refresh_btn">Refresh Diagnostics</button>
+            <button type="button" class="btn-secondary" id="tooling.install_btn" data-testid="tooling.install_btn">Install Missing</button>
+            <button type="button" class="btn-primary" id="tooling.update_btn" data-testid="tooling.update_btn">Update Installed</button>
           </div>
         </div>
 
@@ -127,7 +129,7 @@
       <section class="card output-card">
         <div class="card-header">
           <h2>Execution Log</h2>
-          <button type="button" class="btn-secondary" data-testid="log.clear_btn">Clear</button>
+          <button type="button" class="btn-secondary" id="log.clear_btn" data-testid="log.clear_btn">Clear</button>
         </div>
         <pre id="outputConsole" class="console-box">Ready.</pre>
       </section>
@@ -138,8 +140,8 @@
         <h2 id="confirmTitle">Confirm Action</h2>
         <p id="confirmMessage" class="muted"></p>
         <div class="modal-actions">
-          <button type="button" class="btn-secondary" data-testid="confirm.cancel_btn">Cancel</button>
-          <button type="button" class="btn-danger" data-testid="confirm.proceed_btn">Confirm &amp; Run</button>
+          <button type="button" class="btn-secondary" id="confirm.cancel_btn" data-testid="confirm.cancel_btn">Cancel</button>
+          <button type="button" class="btn-danger" id="confirm.proceed_btn" data-testid="confirm.proceed_btn">Confirm &amp; Run</button>
         </div>
       </div>
     </div>

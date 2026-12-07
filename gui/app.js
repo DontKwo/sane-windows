@@ -9,6 +9,19 @@
     filter: ""
   };
 
+  function buildTable(headers) {
+    const table = document.createElement("table");
+    const thead = table.createTHead();
+    const headRow = thead.insertRow();
+    headers.forEach(function (text) {
+      const th = document.createElement("th");
+      th.textContent = text;
+      headRow.appendChild(th);
+    });
+    table.appendChild(document.createElement("tbody"));
+    return table;
+  }
+
   function setStatus(text) {
     const banner = document.getElementById("statusBanner");
     if (banner) banner.textContent = text;
@@ -115,8 +128,7 @@
       return;
     }
 
-    const table = document.createElement("table");
-    table.innerHTML = "<thead><tr><th>Status</th><th>Section</th><th>Setting</th><th>Change / Detail</th></tr></thead><tbody></tbody>";
+    const table = buildTable(["Status", "Section", "Setting", "Change / Detail"]);
     const tbody = table.querySelector("tbody");
     diffs.slice(0, 60).forEach(function (row) {
       const tr = document.createElement("tr");
@@ -189,8 +201,7 @@
       updateCleanupSummary();
       return;
     }
-    const table = document.createElement("table");
-    table.innerHTML = "<thead><tr><th>Clean</th><th>Target</th><th>Category</th><th>Reclaimable</th></tr></thead><tbody></tbody>";
+    const table = buildTable(["Clean", "Target", "Category", "Reclaimable"]);
     const tbody = table.querySelector("tbody");
     state.cleanupItems.forEach(function (rowItem) {
       const tr = document.createElement("tr");
@@ -242,8 +253,7 @@
       host.appendChild(p);
       return;
     }
-    const table = document.createElement("table");
-    table.innerHTML = "<thead><tr><th>Tool</th><th>Status</th><th>Version</th><th>Action</th></tr></thead><tbody></tbody>";
+    const table = buildTable(["Tool", "Status", "Version", "Action"]);
     const tbody = table.querySelector("tbody");
     rows.forEach(function (item) {
       const tr = document.createElement("tr");
@@ -401,8 +411,8 @@
       });
     });
 
-    const minAgeInput = document.getElementById("minAgeInput");
-    const minAgeSlider = document.getElementById("minAgeSlider");
+    const minAgeInput = document.getElementById("cleanup.min_age_input");
+    const minAgeSlider = document.getElementById("cleanup.min_age_slider");
     if (minAgeInput && minAgeSlider) {
       minAgeSlider.addEventListener("input", function () {
         minAgeInput.value = minAgeSlider.value;
@@ -421,7 +431,7 @@
     });
 
     document.querySelector('[data-testid="cleanup.scan_btn"]').addEventListener("click", async function () {
-      const days = Number(document.getElementById("minAgeInput").value || 0);
+      const days = Number(document.getElementById("cleanup.min_age_input").value || 0);
       setStatus("Scanning Windows caches (dry run)...");
       const res = await apiPost("/api/cleanup/scan", { minAgeDays: days });
       renderCleanupTable(res.items || []);
@@ -430,7 +440,7 @@
     });
 
     document.querySelector('[data-testid="cleanup.clean_btn"]').addEventListener("click", function () {
-      const days = Number(document.getElementById("minAgeInput").value || 0);
+      const days = Number(document.getElementById("cleanup.min_age_input").value || 0);
       const selectedIds = state.cleanupItems.filter(function (it) { return it.selected; }).map(function (it) { return it.id; });
       if (state.cleanupItems.length > 0 && selectedIds.length === 0) {
         setStatus("Select at least one cleanup category first.");

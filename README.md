@@ -33,7 +33,7 @@ Browse release notes on [All Releases](https://github.com/DontKwo/sane-windows/r
 1. **Download `SaneWindows-Windows.exe`** from the table above and place it alongside your `config.yaml` profile folder.
 2. **Review System Tweaks**: Toggle Windows 10 and 11 settings on or off and click **Preview Diffs (-WhatIf)** to inspect changes without editing your system.
 3. **Snapshot & Apply**: Click **Snapshot & Apply** to save a local JSON backup before writing approved tweaks, or select a snapshot later and click **Revert Snapshot**.
-4. **Disk Cleanup & Tooling**: Switch tabs to scan reclaimable caches safely or check installed developer tools (`git`, `uv`, `python`, `pnpm`, `npm`, `cargo`, `docker`, `wsl`).
+4. **Disk Cleanup & Tooling**: Switch tabs to scan reclaimable caches safely or check installed developer tools (`git`, `uv`, `python`, `pnpm`, `npm`, `cargo`, `docker`, `wsl`, `grep`, `nano`).
 
 ---
 

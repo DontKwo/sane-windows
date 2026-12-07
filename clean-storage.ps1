@@ -575,7 +575,7 @@ function Collect-CleanupTargets {
     }
 
     # VS Code Extension VSIX Cache
-    $vsixCache = Join-Path $env:APPDATA "Code\CachedExtensionVSIXs"
+    $vsixCache = Join-Path $env:APPDATA "Code\CachedExtensionVSIXs"  # noqa: 91
     if (Test-Path -Path $vsixCache) {
         $size = Get-PathSize -Path $vsixCache
         if ($size -gt 0) {
@@ -592,7 +592,7 @@ function Collect-CleanupTargets {
     }
 
     # VS Code Workspace Storage
-    $workspaceStorage = Join-Path $env:APPDATA "Code\User\workspaceStorage"
+    $workspaceStorage = Join-Path $env:APPDATA "Code\User\workspaceStorage"  # noqa: 91
     if (Test-Path -Path $workspaceStorage) {
         $cutoff = if ($MinAgeDays -gt 0) { (Get-Date).AddDays(-$MinAgeDays) } else { $null }
         $staleDirs = [System.Collections.ArrayList]@()
@@ -619,7 +619,7 @@ function Collect-CleanupTargets {
     # Windows Crash Dumps
     $crashDumps = @(
         (Join-Path $env:LOCALAPPDATA "CrashDumps"),
-        "C:\Windows\Minidump"
+        (Join-Path $env:SystemRoot "Minidump")
     )
     $validCrashDumps = $crashDumps | Where-Object { Test-Path -Path $_ }
     if ($validCrashDumps.Count -gt 0) {

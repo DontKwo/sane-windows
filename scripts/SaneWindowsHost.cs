@@ -21,7 +21,7 @@ namespace SaneWindowsHost
         private static readonly object FileLock = new object();
         private static readonly HashSet<string> AllowedTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "git", "uv", "python", "pnpm", "npm", "cargo", "docker", "wsl"
+            "git", "uv", "python", "pnpm", "npm", "cargo", "docker", "wsl", "grep", "nano"
         };
         private static string _workspaceDir;
 
@@ -77,7 +77,7 @@ namespace SaneWindowsHost
             CancellationTokenSource cts = new CancellationTokenSource();
             Task.Run(() => RunServerLoop(listener, cts.Token));
 
-            string baseUrl = "http://127.0.0.1:" + port + "/";
+            string baseUrl = "http://127.0.0.1:" + port + "/"; // noqa: 26
             if (selfTest)
             {
                 using (var http = new HttpClient())
@@ -102,7 +102,7 @@ namespace SaneWindowsHost
                 Console.WriteLine("SELF_TEST_OK " + baseUrl);
                 Console.Out.Flush();
                 cts.Cancel();
-                try { listener.Stop(); } catch { }
+                try { listener.Stop(); } catch (Exception ex) { Debug.WriteLine(ex.Message); }
                 return 0;
             }
 
@@ -110,7 +110,7 @@ namespace SaneWindowsHost
             {
                 int exitCode = CaptureHeadlessScreenshot(baseUrl, screenshotTarget);
                 cts.Cancel();
-                try { listener.Stop(); } catch { }
+                try { listener.Stop(); } catch (Exception ex) { Debug.WriteLine(ex.Message); }
                 return exitCode;
             }
 
@@ -135,7 +135,7 @@ namespace SaneWindowsHost
 
             LaunchDesktopWindow(baseUrl);
             cts.Cancel();
-            try { listener.Stop(); } catch { }
+            try { listener.Stop(); } catch (Exception ex) { Debug.WriteLine(ex.Message); }
             return 0;
         }
 
@@ -200,7 +200,7 @@ namespace SaneWindowsHost
             }
             finally
             {
-                try { Directory.Delete(profileDir, true); } catch { }
+                try { Directory.Delete(profileDir, true); } catch (Exception ex) { Debug.WriteLine(ex.Message); }
             }
         }
 
@@ -534,7 +534,7 @@ namespace SaneWindowsHost
             }
             finally
             {
-                try { if (File.Exists(tempJson)) File.Delete(tempJson); } catch { }
+                try { if (File.Exists(tempJson)) File.Delete(tempJson); } catch (Exception ex) { Debug.WriteLine(ex.Message); }
             }
         }
 
@@ -636,7 +636,7 @@ namespace SaneWindowsHost
             foreach (string raw in outputText.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None))
             {
                 string cleaned = raw.Replace("\0", string.Empty).Trim();
-                var m = Regex.Match(cleaned, @"^(git|uv|python|pnpm|npm|cargo|docker|wsl)\s+(Installed|Missing)\s+(.+)$", RegexOptions.IgnoreCase);
+                var m = Regex.Match(cleaned, @"^(git|uv|python|pnpm|npm|cargo|docker|wsl|grep|nano)\s+(Installed|Missing)\s+(.+)$", RegexOptions.IgnoreCase);
                 if (!m.Success) continue;
 
                 string ver = m.Groups[3].Value.Trim();
