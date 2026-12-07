@@ -170,6 +170,9 @@ developer:
   # Adds PowerShell aliases ('which', 'll') and PSReadLine prediction autocomplete
   enable_powershell_shortcuts: true
 
+  # Installs Git for Windows GNU tools (if needed) and exposes Linux commands (rm, grep, nano, ls, cat, cp, mv, find, sed, awk, touch, etc.) in PowerShell and cmd
+  enable_unix_commands: true
+
   # Binds Ctrl+Shift+D in Terminal and installs OSC 9;9 CWD tracker
   enable_terminal_duplicate_tab: true
 

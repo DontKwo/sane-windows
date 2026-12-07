@@ -16,7 +16,7 @@
        5.1 and PowerShell 7+) so directory changes are immediately communicated to Windows Terminal.
     3. Preserves any existing prompt customization (Oh My Posh, Starship, posh-git, etc.).
     4. Configures Windows Terminal settings.json to explicitly bind Ctrl + Shift + D to duplicateTab.
-    5. Configures Command Prompt (cmd.exe) prompt variable to report CWD as well.
+    5. Configures the Command Prompt prompt variable to report CWD as well.
 
 .PARAMETER Uninstall
     Removes the CWD tracker from PowerShell profiles and restores Windows Terminal settings.
@@ -84,7 +84,7 @@ if (-not $global:__WT_CWD_TRACKER_LOADED) {
                 # Emit OSC 9;9 to notify Windows Terminal of current directory
                 [Console]::Write("$esc]9;9;`"$($loc.ProviderPath)`"$esc\")
             }
-        } catch { }
+        } catch { Write-Verbose $_.Exception.Message }
 
         if (Test-Path Function:\__wt_cwd_original_prompt) {
             __wt_cwd_original_prompt
@@ -103,9 +103,7 @@ function Remove-JsonComments {
     return [regex]::Replace($Json, $pattern, '$1')
 }
 
-# -------------------------------------------------------------
 # 1. Execution Policy Setup
-# -------------------------------------------------------------
 Write-Step "Checking PowerShell ExecutionPolicy..."
 try {
     $effectivePolicy = Get-ExecutionPolicy
@@ -123,9 +121,7 @@ try {
     Write-Warn "Could not check/set ExecutionPolicy: $_"
 }
 
-# -------------------------------------------------------------
 # 2. PowerShell Profiles Configuration
-# -------------------------------------------------------------
 Write-Step "Configuring PowerShell Profiles..."
 
 $documentsDir = [Environment]::GetFolderPath('MyDocuments')
@@ -148,7 +144,7 @@ if (Get-Command pwsh -ErrorAction SilentlyContinue) {
     try {
         $pwshP = & pwsh -NoProfile -Command '$PROFILE'
         if ($pwshP) { $profileCandidates += $pwshP.Trim() }
-    } catch { }
+    } catch { Write-Verbose $_.Exception.Message }
 }
 
 $profilePaths = $profileCandidates | Select-Object -Unique
@@ -203,9 +199,7 @@ foreach ($pPath in $profilePaths) {
     }
 }
 
-# -------------------------------------------------------------
 # 3. Windows Terminal Settings Configuration
-# -------------------------------------------------------------
 Write-Step "Configuring Windows Terminal Settings..."
 
 $wtSettingsPaths = @(
@@ -324,9 +318,7 @@ if (-not $foundAnyWT) {
     Write-Info "If Windows Terminal is installed later, run this script again to configure it."
 }
 
-# -------------------------------------------------------------
 # 4. Command Prompt (cmd.exe) Environment Setup
-# -------------------------------------------------------------
 Write-Step "Configuring Command Prompt (cmd.exe) CWD reporting..."
 try {
     $existingPrompt = [Environment]::GetEnvironmentVariable("PROMPT", [EnvironmentVariableTarget]::User)
@@ -359,9 +351,7 @@ try {
     Write-Warn "Could not update User PROMPT environment variable: $_"
 }
 
-# -------------------------------------------------------------
 # Summary
-# -------------------------------------------------------------
 if (-not $Quiet) {
     Write-Host "`n" + ("=" * 65) -ForegroundColor Green
     if ($Uninstall) {

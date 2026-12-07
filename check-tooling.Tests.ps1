@@ -5,6 +5,8 @@ Describe "check-tooling.ps1" {
         $output | Should -Match "Status"
         $output | Should -Match "Version"
         $output | Should -Match "git"
+        $output | Should -Match "grep"
+        $output | Should -Match "nano"
     }
 
     It "Supports -Tool filtering and -Install flag without error" {
