@@ -21,6 +21,25 @@ Independently published executables without commercial EV certificates trigger M
 2. Some HKLM policies and Win32 long-path keys require Administrator privileges. Run the app or `.\setup.ps1 -Elevate` as Administrator.
 3. Explorer and taskbar visual tweaks require File Explorer restart or sign-out/reboot.
 
+## What does Revert undo?
+
+| Change | Undone by Revert |
+| :--- | :--- |
+| Registry values set by a tweak | Yes. Machine-wide values need an administrator PowerShell; otherwise Revert exits with code 2 and lists them. |
+| "Open with Code" and "Open in Windows Terminal" menu entries | Yes |
+| git `core.autocrlf`, Windows Terminal settings, Unix command setup | Yes |
+| Removed apps (`remove_bloatware_apps`) | No. Reinstall from Microsoft Store. |
+| Disabled scheduled tasks (`disable_telemetry_tasks`) | No. Re-enable in Task Scheduler. |
+| Defender exclusions (`defender_dev_exclusions`) | No. `Remove-MpPreference -ExclusionProcess <name>` as administrator. |
+| DNS servers (`secure_dns_provider`) | No. Set `secure_dns_provider: 'off'` and apply, or reset the adapter. |
+| Ultimate Performance plan, Search index exclusions, PowerShell profile shortcuts | No |
+
+Everything in the "No" rows is off in the default configuration.
+
+## Why does `false` not turn a feature back on?
+
+`false` means "leave this setting alone". To undo a tweak, use Revert.
+
 ## Related Documentation
 
 - [Project Overview](../README.md)

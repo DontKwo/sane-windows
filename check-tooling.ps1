@@ -14,8 +14,81 @@ param(
 )
 
 $allTools = @(
-    "git", "uv", "python", "pnpm", "npm", "cargo", "docker", "wsl"
+    "git", "uv", "python", "pnpm", "npm", "cargo", "docker", "wsl", "grep", "nano"
 )
+
+function Find-GitUnixBinDir {
+    $candidates = [System.Collections.Generic.List[string]]::new()
+    $gitCmd = Get-Command git -ErrorAction SilentlyContinue
+    if ($gitCmd -and -not [string]::IsNullOrWhiteSpace($gitCmd.Source)) {
+        $dir = Split-Path -Parent $gitCmd.Source
+        for ($i = 0; $i -lt 3; $i++) {
+            if ([string]::IsNullOrWhiteSpace($dir)) { break }
+            $candidates.Add((Join-Path $dir "usr\bin"))
+            $dir = Split-Path -Parent $dir
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:ProgramFiles)) {
+        $candidates.Add((Join-Path $env:ProgramFiles "Git\usr\bin"))
+    }
+    $pf86 = ${env:ProgramFiles(x86)}
+    if (-not [string]::IsNullOrWhiteSpace($pf86)) {
+        $candidates.Add((Join-Path $pf86 "Git\usr\bin"))
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+        $candidates.Add((Join-Path $env:LOCALAPPDATA "Programs\Git\usr\bin"))
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:USERPROFILE)) {
+        $candidates.Add((Join-Path $env:USERPROFILE "scoop\apps\git\current\usr\bin"))
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:ProgramData)) {
+        $candidates.Add((Join-Path $env:ProgramData "scoop\apps\git\current\usr\bin"))
+    }
+    foreach ($cand in $candidates) {
+        if ([string]::IsNullOrWhiteSpace($cand)) { continue }
+        if ((Test-Path -LiteralPath (Join-Path $cand "rm.exe")) -and (Test-Path -LiteralPath (Join-Path $cand "grep.exe"))) {
+            return $cand
+        }
+    }
+    return $null
+}
+
+function Enable-GitUnixToolsPath {
+    param([string]$PackageManager)
+    $usrBin = Find-GitUnixBinDir
+    if (-not $usrBin) {
+        Install-SingleTool -ToolName "git" -PackageManager $PackageManager
+        $machinePath = [Environment]::GetEnvironmentVariable("Path", [EnvironmentVariableTarget]::Machine)
+        $userPathRefresh = [Environment]::GetEnvironmentVariable("Path", [EnvironmentVariableTarget]::User)
+        $combined = @($machinePath, $userPathRefresh) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+        if ($combined.Count -gt 0) {
+            $env:PATH = ($combined -join ';')
+        }
+        $usrBin = Find-GitUnixBinDir
+    }
+    if (-not $usrBin) {
+        Write-Warning "Could not locate Git for Windows usr\bin directory."
+        return
+    }
+    $normBin = $usrBin.TrimEnd('\', '/')
+    $currUserPath = [Environment]::GetEnvironmentVariable("Path", [EnvironmentVariableTarget]::User)
+    $hasUser = $false
+    foreach ($p in ($currUserPath -split ';')) {
+        if ($p.Trim().TrimEnd('\', '/') -ieq $normBin) { $hasUser = $true; break }
+    }
+    if (-not $hasUser) {
+        $nextUser = if ([string]::IsNullOrWhiteSpace($currUserPath)) { $usrBin } else { ($currUserPath.Trim().TrimEnd(';') + ";" + $usrBin) }
+        [Environment]::SetEnvironmentVariable("Path", $nextUser, [EnvironmentVariableTarget]::User)
+        Write-Host "[OK] Added $usrBin to User PATH." -ForegroundColor Green
+    }
+    $hasProc = $false
+    foreach ($p in ($env:PATH -split ';')) {
+        if ($p.Trim().TrimEnd('\', '/') -ieq $normBin) { $hasProc = $true; break }
+    }
+    if (-not $hasProc) {
+        $env:PATH = if ([string]::IsNullOrWhiteSpace($env:PATH)) { $usrBin } else { ($env:PATH.TrimEnd(';') + ";" + $usrBin) }
+    }
+}
 
 # Tool package mapping for package managers and self-updaters
 $toolDefinitions = @{
@@ -30,7 +103,7 @@ $toolDefinitions = @{
         ScoopApp     = "uv"
         ChocoPackage = "uv"
         SelfUpdate   = { uv self update }
-        InstallCmd   = "powershell -ExecutionPolicy ByPass -c `"irm https://astral.sh/uv/install.ps1 | iex`""
+        InstallCmd   = "powershell -ExecutionPolicy ByPass -c `"irm https://astral.sh/uv/install.ps1 | iex`""  # noqa: 26
     }
     "python" = @{
         WingetId     = "Python.Python.3.12"
@@ -75,6 +148,18 @@ $toolDefinitions = @{
         InstallCmd   = "wsl --install --no-distribution"
         SelfUpdate   = { & wsl --update }
     }
+    "grep" = @{
+        WingetId      = "Git.Git"
+        ScoopApp      = "git"
+        ChocoPackage  = "git"
+        CustomInstall = { param($pm) Enable-GitUnixToolsPath -PackageManager $pm }
+    }
+    "nano" = @{
+        WingetId      = "Git.Git"
+        ScoopApp      = "git"
+        ChocoPackage  = "git"
+        CustomInstall = { param($pm) Enable-GitUnixToolsPath -PackageManager $pm }
+    }
 }
 
 function Get-AvailablePackageManager {
@@ -90,6 +175,11 @@ function Install-SingleTool {
     $def = $toolDefinitions[$ToolName]
     if (-not $def) {
         Write-Warning "Unknown tool: $ToolName"
+        return
+    }
+
+    if ($def.ContainsKey("CustomInstall")) {
+        & $def.CustomInstall $PackageManager
         return
     }
 

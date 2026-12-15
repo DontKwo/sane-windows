@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="sw-token" content="__SW_TOKEN__" />
   <title>Sane Windows</title>
+  <link rel="stylesheet" href="/theme.css" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -17,24 +19,28 @@
         </div>
       </div>
 
-      <nav class="tab-bar" aria-label="Primary views">
-        <button type="button" class="tab-btn active" data-testid="tabs.tweaks">System Tweaks</button>
-        <button type="button" class="tab-btn" data-testid="tabs.cleanup">Disk Cleanup</button>
-        <button type="button" class="tab-btn" data-testid="tabs.tooling">Tooling Check</button>
-      </nav>
+      <div class="tab-bar" role="tablist" aria-label="Primary views">
+        <button type="button" class="tab-btn active" role="tab" id="tabs.tweaks" aria-selected="true" aria-controls="panelTweaks" data-testid="tabs.tweaks">System Tweaks</button>
+        <button type="button" class="tab-btn" role="tab" id="tabs.cleanup" aria-selected="false" aria-controls="panelCleanup" tabindex="-1" data-testid="tabs.cleanup">Disk Cleanup</button>
+        <button type="button" class="tab-btn" role="tab" id="tabs.tooling" aria-selected="false" aria-controls="panelTooling" tabindex="-1" data-testid="tabs.tooling">Tooling Check</button>
+      </div>
 
-      <button type="button" class="btn-secondary" data-testid="header.theme_toggle">Light Theme</button>
+      <button type="button" class="btn-secondary" id="header.theme_toggle" data-testid="header.theme_toggle">Light Theme</button>
     </header>
+
+    <div id="adminBanner" class="notice notice-warn" data-testid="header.admin_banner" hidden>
+      Running without administrator rights. Machine-wide tweaks are skipped. To include them, close this window, right-click SaneWindows-Windows.exe and choose Run as administrator.
+    </div>
 
     <div id="statusBanner" class="status-banner" role="status" aria-live="polite">
       Ready. Preview changes before applying to your machine.
     </div>
 
     <main class="content">
-      <section id="panelTweaks" class="panel active" aria-label="System Tweaks">
+      <section id="panelTweaks" class="panel active" role="tabpanel" aria-labelledby="tabs.tweaks">
         <div class="toolbar">
           <input
-            id="tweaksSearch"
+            id="tweaks.search_input"
             class="search-input"
             type="search"
             placeholder="Filter settings..."
@@ -42,32 +48,32 @@
             data-testid="tweaks.search_input"
           />
           <div class="toolbar-actions">
-            <button type="button" class="btn-secondary" data-testid="tweaks.save_btn">Save Config</button>
-            <button type="button" class="btn-secondary" data-testid="tweaks.preview_btn">Preview Diffs (-WhatIf)</button>
-            <button type="button" class="btn-primary" data-testid="tweaks.apply_btn">Snapshot &amp; Apply</button>
+            <button type="button" class="btn-secondary" id="tweaks.save_btn" data-testid="tweaks.save_btn">Save Config</button>
+            <button type="button" class="btn-secondary" id="tweaks.preview_btn" data-testid="tweaks.preview_btn">Preview Changes</button>
+            <button type="button" class="btn-primary" id="tweaks.apply_btn" data-testid="tweaks.apply_btn">Snapshot &amp; Apply</button>
           </div>
         </div>
 
         <div class="snapshot-bar">
           <label for="tweaks.snapshot_select">Rollback Snapshot:</label>
           <select id="tweaks.snapshot_select" class="select-input" data-testid="tweaks.snapshot_select"></select>
-          <button type="button" class="btn-danger" data-testid="tweaks.revert_btn">Revert Snapshot</button>
+          <button type="button" class="btn-danger" id="tweaks.revert_btn" data-testid="tweaks.revert_btn">Revert Snapshot</button>
         </div>
 
         <div id="tweaksDiffCard" class="card" hidden>
-          <h2>Dry-Run Diff Table (-WhatIf)</h2>
+          <h2>Planned Changes (nothing applied yet)</h2>
           <div id="tweaksDiffHost" class="table-wrap"></div>
         </div>
 
         <div id="tweaksGrid" class="sections-grid"></div>
       </section>
 
-      <section id="panelCleanup" class="panel" aria-label="Disk Cleanup" hidden>
+      <section id="panelCleanup" class="panel" role="tabpanel" aria-labelledby="tabs.cleanup" hidden>
         <div class="toolbar">
           <div class="field-inline">
-            <label for="minAgeInput">Preserve recent files (days):</label>
+            <label for="cleanup.min_age_input">Preserve recent files (days):</label>
             <input
-              id="minAgeSlider"
+              id="cleanup.min_age_slider"
               class="range-input"
               type="range"
               min="0"
@@ -76,19 +82,11 @@
               aria-label="Minimum Age Days Slider"
               data-testid="cleanup.min_age_slider"
             />
-            <input
-              id="minAgeInput"
-              class="number-input"
-              type="number"
-              min="0"
-              max="365"
-              value="0"
-              data-testid="cleanup.min_age_input"
-            />
+            <input id="cleanup.min_age_input" class="number-input" type="number" min="0" max="365" value="0" data-testid="cleanup.min_age_input" /> <!-- noqa: 31 -->
           </div>
           <div class="toolbar-actions">
-            <button type="button" class="btn-secondary" data-testid="cleanup.scan_btn">Scan Caches</button>
-            <button type="button" class="btn-danger" data-testid="cleanup.clean_btn">Clean Selected</button>
+            <button type="button" class="btn-secondary" id="cleanup.scan_btn" data-testid="cleanup.scan_btn">Scan Caches</button>
+            <button type="button" class="btn-danger" id="cleanup.clean_btn" data-testid="cleanup.clean_btn" disabled>Clean Selected</button>
           </div>
         </div>
 
@@ -97,24 +95,24 @@
             <h2>Storage Audit</h2>
             <div class="field-inline">
               <label class="select-all-label">
-                <input id="cleanup.select_all" type="checkbox" checked data-testid="cleanup.select_all" />
+                <input id="cleanup.select_all" type="checkbox" data-testid="cleanup.select_all" disabled />
                 <span>Select All</span>
               </label>
               <span id="cleanupSelectionSummary" class="muted">Not scanned yet</span>
             </div>
           </div>
-          <p class="muted">Click Scan Caches to measure temporary files, package caches, and browser caches without deleting anything.</p>
+          <p class="muted">Click Scan Caches to measure temporary files, package caches, and browser caches without deleting anything. Targets marked Review are not selected by default.</p>
           <div id="cleanupTableHost" class="table-wrap"></div>
         </div>
       </section>
 
-      <section id="panelTooling" class="panel" aria-label="Tooling Check" hidden>
+      <section id="panelTooling" class="panel" role="tabpanel" aria-labelledby="tabs.tooling" hidden>
         <div class="toolbar">
-          <div class="muted">Diagnose, install, or update git, uv, python, pnpm, npm, cargo, docker, and wsl.</div>
+          <div class="muted">Diagnose, install, or update git, uv, python, pnpm, npm, cargo, docker, wsl, grep, and nano.</div>
           <div class="toolbar-actions">
-            <button type="button" class="btn-secondary" data-testid="tooling.refresh_btn">Refresh Diagnostics</button>
-            <button type="button" class="btn-secondary" data-testid="tooling.install_btn">Install Missing</button>
-            <button type="button" class="btn-primary" data-testid="tooling.update_btn">Update Installed</button>
+            <button type="button" class="btn-secondary" id="tooling.refresh_btn" data-testid="tooling.refresh_btn">Refresh Diagnostics</button>
+            <button type="button" class="btn-secondary" id="tooling.install_btn" data-testid="tooling.install_btn">Install Missing</button>
+            <button type="button" class="btn-primary" id="tooling.update_btn" data-testid="tooling.update_btn">Update Installed</button>
           </div>
         </div>
 
@@ -127,19 +125,22 @@
       <section class="card output-card">
         <div class="card-header">
           <h2>Execution Log</h2>
-          <button type="button" class="btn-secondary" data-testid="log.clear_btn">Clear</button>
+          <button type="button" class="btn-secondary" id="log.clear_btn" data-testid="log.clear_btn">Clear</button> <!-- noqa: 67 -->
         </div>
         <pre id="outputConsole" class="console-box">Ready.</pre>
       </section>
     </main>
 
+    <footer id="appFooter" class="app-footer muted" data-testid="footer.info"></footer>
+
     <div id="confirmOverlay" class="modal-overlay" hidden>
       <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
         <h2 id="confirmTitle">Confirm Action</h2>
         <p id="confirmMessage" class="muted"></p>
+        <ul id="confirmDetails" class="confirm-details" hidden></ul>
         <div class="modal-actions">
-          <button type="button" class="btn-secondary" data-testid="confirm.cancel_btn">Cancel</button>
-          <button type="button" class="btn-danger" data-testid="confirm.proceed_btn">Confirm &amp; Run</button>
+          <button type="button" class="btn-secondary" id="confirm.cancel_btn" data-testid="confirm.cancel_btn">Cancel</button>
+          <button type="button" class="btn-danger" id="confirm.proceed_btn" data-testid="confirm.proceed_btn">Confirm &amp; Run</button>
         </div>
       </div>
     </div>

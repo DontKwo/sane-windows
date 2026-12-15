@@ -1,6 +1,8 @@
 [CmdletBinding()]
 param(
-    [string]$OutputPath = ""
+    [string]$OutputPath = "",
+    [ValidatePattern('^\d+\.\d+\.\d+$')]
+    [string]$Version = "0.0.0"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,6 +31,15 @@ $IconPng = Join-Path $RootDir "assets\icon.png"
 if (Test-Path $IconPng) {
     Copy-Item -LiteralPath $IconPng -Destination (Join-Path $StageDir "icon.png") -Force
 }
+$PayloadDir = Join-Path $StageDir "payload"
+New-Item -ItemType Directory -Path $PayloadDir -Force | Out-Null
+foreach ($payloadName in @("setup.ps1", "setup_duplicate_tab.ps1", "clean-storage.ps1", "check-tooling.ps1", "config.yaml", "LICENSE")) {
+    Copy-Item -LiteralPath (Join-Path $RootDir $payloadName) -Destination (Join-Path $PayloadDir $payloadName) -Force
+}
+$ProfilesDir = Join-Path $RootDir "profiles"
+if (Test-Path $ProfilesDir) {
+    Copy-Item -Path $ProfilesDir -Destination (Join-Path $PayloadDir "profiles") -Recurse -Force
+}
 if (Test-Path $AssetsZip) {
     Remove-Item -LiteralPath $AssetsZip -Force
 }
@@ -45,6 +56,19 @@ $CscPath = $CscCandidates | Where-Object { Test-Path $_ } | Select-Object -First
 if (-not $CscPath) {
     throw "Could not locate .NET Framework csc.exe."
 }
+
+$AssemblyInfo = Join-Path $BuildDir "AssemblyInfo.g.cs"
+$AssemblyLines = @(
+    'using System.Reflection;',
+    '[assembly: AssemblyTitle("Sane Windows")]',
+    '[assembly: AssemblyProduct("Sane Windows")]',
+    '[assembly: AssemblyCompany("DontKwo")]',
+    '[assembly: AssemblyDescription("Preview, apply and undo Windows tweaks")]',
+    ('[assembly: AssemblyVersion("{0}.0")]' -f $Version),
+    ('[assembly: AssemblyFileVersion("{0}.0")]' -f $Version),
+    ('[assembly: AssemblyInformationalVersion("{0}")]' -f $Version)
+)
+[System.IO.File]::WriteAllLines($AssemblyInfo, $AssemblyLines)
 
 $BrandIco = Join-Path $RootDir "assets\icon.ico"
 $CscArgs = @(
@@ -63,7 +87,8 @@ $CscArgs += @(
     "/reference:System.IO.Compression.dll",
     "/reference:System.Net.Http.dll",
     "/reference:System.Web.Extensions.dll",
-    $CsFile
+    $CsFile,
+    $AssemblyInfo
 )
 
 & $CscPath @CscArgs

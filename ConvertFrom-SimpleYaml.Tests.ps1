@@ -106,10 +106,10 @@ section:
     It "Parses quoted values with colons" {
         $yaml = @"
 section:
-  url: "https://example.com"
+  note: "key: value"
 "@
         $result = ConvertFrom-SimpleYaml -YamlContent $yaml
-        $result.section.url | Should -Be "https://example.com"
+        $result.section.note | Should -Be "key: value"
     }
 
     It "Distinguishes boolean strings vs literals" {

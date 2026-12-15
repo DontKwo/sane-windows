@@ -4,9 +4,14 @@ snapshots/*.json
 
 # Build outputs
 build/
+__pycache__/
+*.py[cod]
 
 # Exported configs
 config.exported.yaml
+
+# GUI preferences written next to a --workspace folder
+ui-prefs.json
 
 # Temporary debugging scripts
 test_*.ps1

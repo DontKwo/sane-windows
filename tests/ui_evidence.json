@@ -8,36 +8,40 @@
       "input_kind": "keyboard",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::tweaks::tweaks.search_input",
+      "test_node_id": "tests/ui/test_gui.py::test_search_filters_and_reports_no_match",
       "sequence_number": 1,
-      "screen_state_id": "tweaks"
+      "screen_state_id": "tweaks",
+      "source_hash": "285270137f1b7df5"
     },
     {
       "control_id": "tweaks.save_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::tweaks::tweaks.save_btn",
+      "test_node_id": "tests/ui/test_gui.py::test_preview_renders_plan_with_manual_badge_and_skips",
       "sequence_number": 2,
-      "screen_state_id": "tweaks"
+      "screen_state_id": "tweaks",
+      "source_hash": "ea3d322f59e25bff"
     },
     {
       "control_id": "tweaks.preview_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::tweaks::tweaks.preview_btn",
+      "test_node_id": "tests/ui/test_gui.py::test_preview_renders_plan_with_manual_badge_and_skips",
       "sequence_number": 3,
-      "screen_state_id": "tweaks"
+      "screen_state_id": "tweaks",
+      "source_hash": "58203c9a2a31eafb"
     },
     {
       "control_id": "header.theme_toggle",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::tweaks::header.theme_toggle",
+      "test_node_id": "tests/ui/test_gui.py::test_theme_follows_os_then_persists_the_toggle",
       "sequence_number": 4,
-      "screen_state_id": "tweaks"
+      "screen_state_id": "tweaks",
+      "source_hash": "444cfcabc7195bd9"
     },
     {
       "control_id": "tweaks.snapshot_select",
@@ -46,25 +50,28 @@
       "control_state": "enabled",
       "test_node_id": "playwright::tweaks::tweaks.snapshot_select",
       "sequence_number": 5,
-      "screen_state_id": "tweaks"
+      "screen_state_id": "tweaks",
+      "source_hash": "c9377e58cd22259b"
     },
     {
       "control_id": "tweaks.apply_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::tweaks::tweaks.apply_btn",
+      "test_node_id": "tests/ui/test_gui.py::test_apply_previews_first_and_lists_changes_in_the_dialog",
       "sequence_number": 6,
-      "screen_state_id": "tweaks"
+      "screen_state_id": "tweaks",
+      "source_hash": "91a3b4e6e57c7f88"
     },
     {
       "control_id": "confirm.cancel_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::confirm::confirm.cancel_btn",
+      "test_node_id": "tests/ui/test_gui.py::test_confirm_dialog_focus_escape_and_tab_trap",
       "sequence_number": 7,
-      "screen_state_id": "confirm"
+      "screen_state_id": "confirm",
+      "source_hash": "b1cc55fa812b0496"
     },
     {
       "control_id": "tweaks.revert_btn",
@@ -73,97 +80,108 @@
       "control_state": "enabled",
       "test_node_id": "playwright::tweaks::tweaks.revert_btn",
       "sequence_number": 8,
-      "screen_state_id": "tweaks"
+      "screen_state_id": "tweaks",
+      "source_hash": "d4cdfa8bc561b3ef"
     },
     {
       "control_id": "tabs.cleanup",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::cleanup::tabs.cleanup",
+      "test_node_id": "tests/ui/test_gui.py::test_tabs_expose_aria_state_and_arrow_keys",
       "sequence_number": 9,
-      "screen_state_id": "cleanup"
+      "screen_state_id": "cleanup",
+      "source_hash": "4a605cc5de6fd1fe"
     },
     {
       "control_id": "cleanup.min_age_slider",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::cleanup::cleanup.min_age_slider",
+      "test_node_id": "tests/ui/test_gui.py::test_clean_is_locked_until_a_scan_and_review_targets_start_unchecked",
       "sequence_number": 10,
-      "screen_state_id": "cleanup"
+      "screen_state_id": "cleanup",
+      "source_hash": "a8ecc44901a559d0"
     },
     {
       "control_id": "cleanup.min_age_input",
       "input_kind": "keyboard",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::cleanup::cleanup.min_age_input",
+      "test_node_id": "tests/ui/test_gui.py::test_clean_is_locked_until_a_scan_and_review_targets_start_unchecked",
       "sequence_number": 11,
-      "screen_state_id": "cleanup"
+      "screen_state_id": "cleanup",
+      "source_hash": "68ffb06ac6074ee3"
     },
     {
       "control_id": "cleanup.scan_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::cleanup::cleanup.scan_btn",
+      "test_node_id": "tests/ui/test_gui.py::test_clean_is_locked_until_a_scan_and_review_targets_start_unchecked",
       "sequence_number": 12,
-      "screen_state_id": "cleanup"
+      "screen_state_id": "cleanup",
+      "source_hash": "7ee3d62bbae19e38"
     },
     {
       "control_id": "cleanup.select_all",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::cleanup::cleanup.select_all",
+      "test_node_id": "tests/ui/test_gui.py::test_clean_is_locked_until_a_scan_and_review_targets_start_unchecked",
       "sequence_number": 13,
-      "screen_state_id": "cleanup"
+      "screen_state_id": "cleanup",
+      "source_hash": "636abd0607c56e26"
     },
     {
       "control_id": "cleanup.clean_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::cleanup::cleanup.clean_btn",
+      "test_node_id": "tests/ui/test_gui.py::test_clean_is_locked_until_a_scan_and_review_targets_start_unchecked",
       "sequence_number": 14,
-      "screen_state_id": "cleanup"
+      "screen_state_id": "cleanup",
+      "source_hash": "f65c054b9e95656a"
     },
     {
       "control_id": "tabs.tooling",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::tooling::tabs.tooling",
+      "test_node_id": "tests/ui/test_gui.py::test_tabs_expose_aria_state_and_arrow_keys",
       "sequence_number": 15,
-      "screen_state_id": "tooling"
+      "screen_state_id": "tooling",
+      "source_hash": "da461aae1da4e512"
     },
     {
       "control_id": "tooling.refresh_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::tooling::tooling.refresh_btn",
+      "test_node_id": "tests/ui/test_gui.py::test_confirm_dialog_focus_escape_and_tab_trap",
       "sequence_number": 16,
-      "screen_state_id": "tooling"
+      "screen_state_id": "tooling",
+      "source_hash": "0a5061faa97109d9"
     },
     {
       "control_id": "tooling.install_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::tooling::tooling.install_btn",
+      "test_node_id": "tests/ui/test_gui.py::test_confirm_dialog_focus_escape_and_tab_trap",
       "sequence_number": 17,
-      "screen_state_id": "tooling"
+      "screen_state_id": "tooling",
+      "source_hash": "99b05d3b2f003b7c"
     },
     {
       "control_id": "tooling.update_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::tooling::tooling.update_btn",
+      "test_node_id": "tests/ui/test_gui.py::test_confirm_dialog_focus_escape_and_tab_trap",
       "sequence_number": 18,
-      "screen_state_id": "tooling"
+      "screen_state_id": "tooling",
+      "source_hash": "12101c149c31e1c9"
     },
     {
       "control_id": "log.clear_btn",
@@ -172,25 +190,28 @@
       "control_state": "enabled",
       "test_node_id": "playwright::log::log.clear_btn",
       "sequence_number": 19,
-      "screen_state_id": "log"
+      "screen_state_id": "log",
+      "source_hash": "88ab2f9214c40e87"
     },
     {
       "control_id": "tabs.tweaks",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::tweaks::tabs.tweaks",
+      "test_node_id": "tests/ui/test_gui.py::test_tabs_expose_aria_state_and_arrow_keys",
       "sequence_number": 20,
-      "screen_state_id": "tweaks"
+      "screen_state_id": "tweaks",
+      "source_hash": "14319a9b1c71b187"
     },
     {
       "control_id": "confirm.proceed_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::confirm::confirm.proceed_btn",
+      "test_node_id": "tests/ui/test_gui.py::test_confirm_dialog_focus_escape_and_tab_trap",
       "sequence_number": 21,
-      "screen_state_id": "confirm"
+      "screen_state_id": "confirm",
+      "source_hash": "6d1eaa46ddbc32bc"
     }
   ]
 }
