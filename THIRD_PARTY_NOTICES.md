@@ -16,6 +16,12 @@ The `check-tooling.ps1` utility can install or update the following developer CL
 
 These external tools are not bundled with Sane Windows and remain subject to their respective upstream licenses.
 
+## Test-Only Dependencies
+The test suite uses the following open-source tools during development and CI (not bundled in `SaneWindows-Windows.exe`):
+- `Pester` (Apache-2.0): PowerShell unit and host API test framework
+- `Playwright for Python` (Apache-2.0): Headless browser E2E GUI test harness
+- `pytest` (MIT): Python test runner for `tests/ui/`
+
 ## Related Documentation
 
 - [Project Overview](README.md)

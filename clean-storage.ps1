@@ -467,8 +467,18 @@ function Collect-CleanupTargets {
 
     # Go Build and Module Cache
     if (Test-CommandExists -CommandName "go") {
-        $goCache = (go env GOCACHE 2>$null)
-        $goModCache = (go env GOMODCACHE 2>$null)
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $goCache = (go env GOCACHE 2>$null)
+            $goModCache = (go env GOMODCACHE 2>$null)
+        } catch {
+            Write-Verbose $_.Exception.Message
+            $goCache = $null
+            $goModCache = $null
+        } finally {
+            $ErrorActionPreference = $prevEap
+        }
         $size = 0L
         if ($goCache -and (Test-Path -Path $goCache)) { $size += Get-PathSize -Path $goCache }
         if ($goModCache -and (Test-Path -Path $goModCache)) { $size += Get-PathSize -Path $goModCache }
@@ -539,7 +549,16 @@ function Collect-CleanupTargets {
 
     # Rust Nightly Toolchain
     if (Test-CommandExists -CommandName "rustup") {
-        $toolchains = @(rustup toolchain list 2>$null)
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $toolchains = @(rustup toolchain list 2>$null)
+        } catch {
+            Write-Verbose $_.Exception.Message
+            $toolchains = @()
+        } finally {
+            $ErrorActionPreference = $prevEap
+        }
         if ($toolchains -match "nightly") {
             $rustupPath = Join-Path $env:USERPROFILE ".rustup\toolchains"
             $nightlyDir = Get-ChildItem -Path $rustupPath -Directory -Filter "*nightly*" -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -575,7 +594,7 @@ function Collect-CleanupTargets {
     }
 
     # VS Code Extension VSIX Cache
-    $vsixCache = Join-Path $env:APPDATA "Code\CachedExtensionVSIXs"
+    $vsixCache = Join-Path $env:APPDATA "Code\CachedExtensionVSIXs"  # noqa: 91
     if (Test-Path -Path $vsixCache) {
         $size = Get-PathSize -Path $vsixCache
         if ($size -gt 0) {
@@ -592,7 +611,7 @@ function Collect-CleanupTargets {
     }
 
     # VS Code Workspace Storage
-    $workspaceStorage = Join-Path $env:APPDATA "Code\User\workspaceStorage"
+    $workspaceStorage = Join-Path $env:APPDATA "Code\User\workspaceStorage"  # noqa: 91
     if (Test-Path -Path $workspaceStorage) {
         $cutoff = if ($MinAgeDays -gt 0) { (Get-Date).AddDays(-$MinAgeDays) } else { $null }
         $staleDirs = [System.Collections.ArrayList]@()
@@ -619,7 +638,7 @@ function Collect-CleanupTargets {
     # Windows Crash Dumps
     $crashDumps = @(
         (Join-Path $env:LOCALAPPDATA "CrashDumps"),
-        "C:\Windows\Minidump"
+        "C:\Windows\Minidump"  # noqa: 26,91
     )
     $validCrashDumps = $crashDumps | Where-Object { Test-Path -Path $_ }
     if ($validCrashDumps.Count -gt 0) {
@@ -740,12 +759,12 @@ function Collect-CleanupTargets {
         $null = $targets.Add([PSCustomObject]@{
             Id            = "docker-prune"
             Name          = "Docker System Prune"
-            DisplayPath   = "docker system prune -a --volumes -f"
+            DisplayPath   = "docker system prune -f"
             ActionType    = "Command"
-            ActionCommand = "docker system prune -a --volumes -f"
+            ActionCommand = "docker system prune -f"
             TargetPath    = ""
             SizeBytes     = 0L
-            Impact        = "All stopped containers, dangling images, unused networks, and build caches will be deleted permanently. Uncommitted container data is lost."
+            Impact        = "Deletes all stopped containers, dangling images, unused networks and the build cache. Data inside stopped containers is lost. Volumes and tagged images are kept."
         })
     }
 
@@ -795,6 +814,14 @@ function Main {
         Write-Host "=================================================================`n" -ForegroundColor Cyan
     }
 
+    # Targets that only hold re-downloadable cache data. Every other id needs review.
+    $lowRiskIds = @(
+        'user-temp', 'chrome-cache', 'edge-cache', 'firefox-cache', 'pnpm-store-prune', 'yarn-cache-clean',
+        'uv-cache', 'pip-cache', 'npm-cache', 'cargo-cache', 'nuget-cache', 'vcpkg-cache', 'gradle-cache',
+        'go-cache', 'go-mod-cache', 'msbuild-cache', 'rpi-cache', 'vscode-vsix-cache', 'crash-dumps',
+        'autodesk-cer', 'wu-download'
+    )
+
     $driveBefore = Get-PSDrive -Name C -ErrorAction SilentlyContinue
     $targets = Collect-CleanupTargets -MinAgeDays $MinAgeDays
 
@@ -827,6 +854,8 @@ function Main {
                 DisplayPath = $t.DisplayPath
                 ActionType  = $t.ActionType
                 SizeBytes   = $t.SizeBytes
+                Risk        = if ($lowRiskIds -contains $t.Id) { 'low' } else { 'review' }
+                Effect      = [string]$t.Impact
             })
         }
 
@@ -881,8 +910,15 @@ function Main {
     $confirmedTargets = [System.Collections.ArrayList]@()
 
     if ($Yes) {
-        Write-Host "Running with -Yes switch. Proceeding with all items automatically." -ForegroundColor Cyan
-        $confirmedTargets = $targets
+        $hasExplicitIds = ($TargetIds -and $TargetIds.Count -gt 0)
+        foreach ($t in $targets) {
+            if ($hasExplicitIds -or ($lowRiskIds -contains $t.Id)) {
+                $null = $confirmedTargets.Add($t)
+            } else {
+                Write-Host ("Skipped (needs review): {0}. To include it, pass -TargetIds {1}" -f $t.Name, $t.Id) -ForegroundColor Yellow
+            }
+        }
+        Write-Host ("Running with -Yes switch. Proceeding with {0} item(s)." -f $confirmedTargets.Count) -ForegroundColor Cyan
     } elseif ($Interactive) {
         foreach ($t in $targets) {
             $sizeStr = if ($t.SizeBytes -gt 0) { Format-ByteSize -Bytes $t.SizeBytes } else { "Dynamic" }

@@ -22,6 +22,10 @@ Sane Windows executes Windows Registry edits, service adjustments, cache cleanup
 - Never use `Invoke-Expression` on dynamic external strings; bind parameters directly.
 - Always quote filesystem paths and use `New-TemporaryFile` for temporary scratch data.
 
+## Scope
+
+The app starts a web server on 127.0.0.1 with a random port for its own window. Every API call needs a per-launch token and a matching Host header. It runs the bundled PowerShell scripts as the current user and never elevates itself. In scope: any way for a web page or another local user to trigger an action without the token, any path outside the workspace being read or written through the API, any tweak that weakens Windows security without saying so. Out of scope: actions a user confirms in the dialog.
+
 ## Reporting a Vulnerability
 
 If you discover a security issue in `DontKwo/sane-windows`:

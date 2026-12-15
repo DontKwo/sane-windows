@@ -7,6 +7,8 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -21,9 +23,13 @@ namespace SaneWindowsHost
         private static readonly object FileLock = new object();
         private static readonly HashSet<string> AllowedTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "git", "uv", "python", "pnpm", "npm", "cargo", "docker", "wsl"
+            "git", "uv", "python", "pnpm", "npm", "cargo", "docker", "wsl", "grep", "nano"
         };
         private static string _workspaceDir;
+        private static string _apiToken;
+        private static int _port;
+        private static bool _embeddedWorkspace;
+        private static long _lastRequestTicks;
 
         [STAThread]
         private static int Main(string[] args)
@@ -32,7 +38,7 @@ namespace SaneWindowsHost
             bool headless = false;
             int requestedPort = 0;
             string screenshotTarget = null;
-            _workspaceDir = ResolveWorkspaceDir();
+            string workspaceArg = null;
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -65,24 +71,61 @@ namespace SaneWindowsHost
                 }
                 else if (arg.StartsWith("--workspace=", StringComparison.OrdinalIgnoreCase))
                 {
-                    _workspaceDir = arg.Substring("--workspace=".Length).Trim();
+                    workspaceArg = arg.Substring("--workspace=".Length).Trim().Trim('"');
                 }
             }
 
             LoadEmbeddedAssets();
+            string ephemeralDir = null;
+            if (!string.IsNullOrWhiteSpace(workspaceArg))
+            {
+                _workspaceDir = Path.GetFullPath(workspaceArg);
+            }
+            else if (selfTest || !string.IsNullOrWhiteSpace(screenshotTarget))
+            {
+                ephemeralDir = Path.Combine(Path.GetTempPath(), "sane_win_ws_" + Guid.NewGuid().ToString("N"));
+                _workspaceDir = ephemeralDir;
+                _embeddedWorkspace = true;
+                ExtractPayload(_workspaceDir);
+            }
+            else
+            {
+                _workspaceDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SaneWindows", "workspace");
+                _embeddedWorkspace = true;
+                ExtractPayload(_workspaceDir);
+            }
+            _apiToken = NewToken();
             TcpListener listener = new TcpListener(IPAddress.Loopback, requestedPort);
             listener.Start();
             int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            _port = port;
 
             CancellationTokenSource cts = new CancellationTokenSource();
             Task.Run(() => RunServerLoop(listener, cts.Token));
 
-            string baseUrl = "http://127.0.0.1:" + port + "/";
+            string baseUrl = "http://127.0.0.1:" + port + "/"; // noqa: 26
             if (selfTest)
             {
+                using (var anon = new HttpClient())
+                {
+                    anon.Timeout = TimeSpan.FromSeconds(5);
+                    try
+                    {
+                        HttpResponseMessage denied = anon.GetAsync(baseUrl + "api/config").GetAwaiter().GetResult();
+                        if ((int)denied.StatusCode != 403)
+                        {
+                            throw new InvalidOperationException("Self-test failed: API answered without a token.");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        throw new InvalidOperationException("Self-test failed probing anonymous API access.", ex);
+                    }
+                }
                 using (var http = new HttpClient())
                 {
                     http.Timeout = TimeSpan.FromSeconds(5);
+                    http.DefaultRequestHeaders.Add("X-SaneWindows-Token", _apiToken);
                     string html = http.GetStringAsync(baseUrl).GetAwaiter().GetResult();
                     if (string.IsNullOrEmpty(html) || !html.Contains("Sane Windows"))
                     {
@@ -98,11 +141,23 @@ namespace SaneWindowsHost
                     {
                         throw new InvalidOperationException("Self-test failed: config endpoint failed.");
                     }
+                    if (!cfg.Contains("\"key\":"))
+                    {
+                        throw new InvalidOperationException("Self-test failed: workspace has no config.yaml settings.");
+                    }
+                    foreach (string script in new[] { "setup.ps1", "setup_duplicate_tab.ps1", "clean-storage.ps1", "check-tooling.ps1" })
+                    {
+                        if (!File.Exists(Path.Combine(_workspaceDir, script)))
+                        {
+                            throw new InvalidOperationException("Self-test failed: " + script + " missing from workspace.");
+                        }
+                    }
                 }
                 Console.WriteLine("SELF_TEST_OK " + baseUrl);
                 Console.Out.Flush();
                 cts.Cancel();
-                try { listener.Stop(); } catch { }
+                try { listener.Stop(); } catch (Exception ex) { Debug.WriteLine(ex.Message); }
+                DeleteEphemeralWorkspace(ephemeralDir);
                 return 0;
             }
 
@@ -110,7 +165,8 @@ namespace SaneWindowsHost
             {
                 int exitCode = CaptureHeadlessScreenshot(baseUrl, screenshotTarget);
                 cts.Cancel();
-                try { listener.Stop(); } catch { }
+                try { listener.Stop(); } catch (Exception ex) { Debug.WriteLine(ex.Message); }
+                DeleteEphemeralWorkspace(ephemeralDir);
                 return exitCode;
             }
 
@@ -135,22 +191,67 @@ namespace SaneWindowsHost
 
             LaunchDesktopWindow(baseUrl);
             cts.Cancel();
-            try { listener.Stop(); } catch { }
+            try { listener.Stop(); } catch (Exception ex) { Debug.WriteLine(ex.Message); }
             return 0;
         }
 
-        private static string ResolveWorkspaceDir()
+        private static void ExtractPayload(string dir)
         {
-            string exeDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? Environment.CurrentDirectory;
-            string[] candidates = new[] { Environment.CurrentDirectory, exeDir, Path.GetFullPath(Path.Combine(exeDir, "..")) };
-            foreach (string dir in candidates)
+            Directory.CreateDirectory(dir);
+            Directory.CreateDirectory(Path.Combine(dir, "snapshots"));
+            foreach (KeyValuePair<string, byte[]> asset in Assets)
             {
-                if (!string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir, "config.yaml")))
-                {
-                    return dir;
-                }
+                if (!asset.Key.StartsWith("payload/", StringComparison.OrdinalIgnoreCase)) continue;
+                string rel = asset.Key.Substring("payload/".Length).Replace('/', Path.DirectorySeparatorChar);
+                string target = Path.Combine(dir, rel);
+                string parent = Path.GetDirectoryName(target);
+                if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+                bool isUserConfig = string.Equals(rel, "config.yaml", StringComparison.OrdinalIgnoreCase);
+                if (isUserConfig && File.Exists(target)) continue;
+                File.WriteAllBytes(target, asset.Value);
             }
-            return Environment.CurrentDirectory;
+        }
+
+        private static void DeleteEphemeralWorkspace(string dir)
+        {
+            if (string.IsNullOrEmpty(dir)) return;
+            try { Directory.Delete(dir, true); } catch (Exception ex) { Debug.WriteLine(ex.Message); }
+        }
+
+        private static string NewToken()
+        {
+            byte[] buf = new byte[32];
+            using (var rng = new RNGCryptoServiceProvider())
+            {
+                rng.GetBytes(buf);
+            }
+            return BitConverter.ToString(buf).Replace("-", string.Empty).ToLowerInvariant();
+        }
+
+        private static bool IsAdministrator()
+        {
+            using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
+            {
+                return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+            }
+        }
+
+        private static string AppVersion()
+        {
+            Version v = Assembly.GetExecutingAssembly().GetName().Version;
+            return v.Major + "." + v.Minor + "." + v.Build;
+        }
+
+        private static bool IsAllowedHost(string hostHeader)
+        {
+            return string.Equals(hostHeader, "127.0.0.1:" + _port, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(hostHeader, "localhost:" + _port, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsReadOnlyApi(string reqPath, string method)
+        {
+            if (method != "GET") return false;
+            return reqPath == "/api/health" || reqPath == "/api/config" || reqPath == "/api/snapshots";
         }
 
         private static int CaptureHeadlessScreenshot(string baseUrl, string targetPath)
@@ -200,7 +301,7 @@ namespace SaneWindowsHost
             }
             finally
             {
-                try { Directory.Delete(profileDir, true); } catch { }
+                try { Directory.Delete(profileDir, true); } catch (Exception ex) { Debug.WriteLine(ex.Message); }
             }
         }
 
@@ -258,7 +359,11 @@ namespace SaneWindowsHost
                 }
             }
             Process.Start(new ProcessStartInfo { FileName = baseUrl, UseShellExecute = true });
-            Thread.Sleep(60000);
+            Interlocked.Exchange(ref _lastRequestTicks, DateTime.UtcNow.Ticks);
+            while ((DateTime.UtcNow.Ticks - Interlocked.Read(ref _lastRequestTicks)) < TimeSpan.FromSeconds(30).Ticks)
+            {
+                Thread.Sleep(1000);
+            }
         }
 
         private static string FindAppShellBrowser()
@@ -304,11 +409,14 @@ namespace SaneWindowsHost
             {
                 try
                 {
+                    Interlocked.Exchange(ref _lastRequestTicks, DateTime.UtcNow.Ticks);
                     var reader = new StreamReader(stream, Encoding.UTF8, false, 4096, true);
                     string requestLine = reader.ReadLine();
                     if (string.IsNullOrEmpty(requestLine)) return;
 
                     int contentLength = 0;
+                    string hostHeader = string.Empty;
+                    string tokenHeader = string.Empty;
                     string line;
                     while (!string.IsNullOrEmpty(line = reader.ReadLine()))
                     {
@@ -316,6 +424,20 @@ namespace SaneWindowsHost
                         {
                             int.TryParse(line.Substring("Content-Length:".Length).Trim(), out contentLength);
                         }
+                        else if (line.StartsWith("Host:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            hostHeader = line.Substring("Host:".Length).Trim();
+                        }
+                        else if (line.StartsWith("X-SaneWindows-Token:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            tokenHeader = line.Substring("X-SaneWindows-Token:".Length).Trim();
+                        }
+                    }
+
+                    if (contentLength < 0 || contentLength > 1048576)
+                    {
+                        WriteHttpResponse(stream, 403, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("Forbidden"));
+                        return;
                     }
 
                     string bodyText = string.Empty;
@@ -332,6 +454,12 @@ namespace SaneWindowsHost
                         bodyText = new string(buf, 0, totalRead);
                     }
 
+                    if (!IsAllowedHost(hostHeader))
+                    {
+                        WriteHttpResponse(stream, 403, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("Forbidden"));
+                        return;
+                    }
+
                     string[] parts = requestLine.Split(' ');
                     string method = parts.Length >= 1 ? parts[0] : "GET";
                     string rawTarget = parts.Length >= 2 ? parts[1] : "/";
@@ -340,6 +468,16 @@ namespace SaneWindowsHost
 
                     if (reqPath.StartsWith("/api/", StringComparison.OrdinalIgnoreCase))
                     {
+                        if (!string.Equals(tokenHeader, _apiToken, StringComparison.Ordinal))
+                        {
+                            WriteHttpResponse(stream, 403, "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\"ok\":false,\"output\":\"Forbidden\"}"));
+                            return;
+                        }
+                        if (method != "POST" && !IsReadOnlyApi(reqPath, method))
+                        {
+                            WriteHttpResponse(stream, 405, "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\"ok\":false,\"output\":\"Method Not Allowed\"}"));
+                            return;
+                        }
                         byte[] jsonBytes = Encoding.UTF8.GetBytes(HandleApi(method, reqPath, bodyText));
                         WriteHttpResponse(stream, 200, "application/json; charset=utf-8", jsonBytes);
                         return;
@@ -347,14 +485,14 @@ namespace SaneWindowsHost
 
                     string key = reqPath == "/" ? "index.html" : reqPath.TrimStart('/');
                     byte[] body;
-                    if (!Assets.TryGetValue(key, out body))
+                    if (method != "GET" || key.StartsWith("payload/", StringComparison.OrdinalIgnoreCase) || !Assets.TryGetValue(key, out body))
                     {
-                        key = "index.html";
-                        if (!Assets.TryGetValue(key, out body))
-                        {
-                            WriteHttpResponse(stream, 404, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("Not Found"));
-                            return;
-                        }
+                        WriteHttpResponse(stream, 404, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("Not Found"));
+                        return;
+                    }
+                    if (key == "index.html")
+                    {
+                        body = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(body).Replace("__SW_TOKEN__", _apiToken));
                     }
                     WriteHttpResponse(stream, 200, GetMimeType(key), body);
                 }
@@ -370,7 +508,22 @@ namespace SaneWindowsHost
             var ser = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
             if (reqPath == "/api/health")
             {
-                return ser.Serialize(new Dictionary<string, object> { { "ok", true }, { "workspace", _workspaceDir } });
+                return ser.Serialize(new Dictionary<string, object>
+                {
+                    { "ok", true },
+                    { "workspace", _workspaceDir },
+                    { "workspaceDisplay", DisplayPath(_workspaceDir) },
+                    { "version", AppVersion() },
+                    { "isAdmin", IsAdministrator() },
+                    { "embeddedWorkspace", _embeddedWorkspace },
+                    { "theme", ReadTheme() }
+                });
+            }
+            if (reqPath == "/api/prefs")
+            {
+                var req = DeserializeDict(ser, bodyText);
+                WriteTheme(req.ContainsKey("theme") && req["theme"] != null ? req["theme"].ToString() : string.Empty);
+                return ser.Serialize(new Dictionary<string, object> { { "ok", true } });
             }
             if (reqPath == "/api/config" && method == "GET")
             {
@@ -388,10 +541,7 @@ namespace SaneWindowsHost
             }
             if (reqPath == "/api/setup/preview")
             {
-                var res = RunPowerShell("setup.ps1", "-WhatIf -VerboseOutput");
-                string outStr = res.ContainsKey("output") ? Convert.ToString(res["output"]) : string.Empty;
-                res["diffs"] = ParseSetupDiffs(outStr);
-                return ser.Serialize(res);
+                return ser.Serialize(RunSetupPlan(ser));
             }
             if (reqPath == "/api/setup/apply")
             {
@@ -403,6 +553,10 @@ namespace SaneWindowsHost
                 string snap = req.ContainsKey("snapshot") && req["snapshot"] != null ? req["snapshot"].ToString() : string.Empty;
                 string safeName = Path.GetFileName(snap);
                 string snapPath = Path.Combine(_workspaceDir, "snapshots", safeName);
+                if (!Regex.IsMatch(safeName, @"^(latest|snapshot_\d{8}_\d{6})\.json$") || !File.Exists(snapPath))
+                {
+                    return ser.Serialize(new Dictionary<string, object> { { "ok", false }, { "output", "Snapshot not found." } });
+                }
                 return ser.Serialize(RunPowerShell("setup.ps1", "-Revert -NoExplorerRestart -SnapshotPath \"" + snapPath + "\""));
             }
             if (reqPath == "/api/cleanup/scan")
@@ -431,11 +585,11 @@ namespace SaneWindowsHost
                         }
                     }
                 }
-                string psArgs = "-Yes -MinAgeDays " + Math.Max(0, days);
-                if (validIds.Count > 0)
+                if (validIds.Count == 0)
                 {
-                    psArgs += " -TargetIds \"" + string.Join(",", validIds) + "\"";
+                    return ser.Serialize(new Dictionary<string, object> { { "ok", false }, { "output", "Scan first, then select at least one target." } });
                 }
+                string psArgs = "-Yes -MinAgeDays " + Math.Max(0, days) + " -TargetIds \"" + string.Join(",", validIds) + "\"";
                 return ser.Serialize(RunPowerShell("clean-storage.ps1", psArgs));
             }
             if (reqPath == "/api/tooling/status")
@@ -461,6 +615,43 @@ namespace SaneWindowsHost
                 return ser.Serialize(res);
             }
             return ser.Serialize(new Dictionary<string, object> { { "ok", false }, { "error", "Unknown endpoint" } });
+        }
+
+        private static string DisplayPath(string path)
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (!string.IsNullOrEmpty(local) && path.StartsWith(local, StringComparison.OrdinalIgnoreCase))
+            {
+                return "%LOCALAPPDATA%" + path.Substring(local.Length);
+            }
+            if (!string.IsNullOrEmpty(profile) && path.StartsWith(profile, StringComparison.OrdinalIgnoreCase))
+            {
+                return "%USERPROFILE%" + path.Substring(profile.Length);
+            }
+            return path;
+        }
+
+        private static string ReadTheme()
+        {
+            try
+            {
+                string prefsPath = Path.Combine(_workspaceDir, "ui-prefs.json");
+                if (!File.Exists(prefsPath)) return string.Empty;
+                var prefs = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(prefsPath, Encoding.UTF8));
+                string theme = prefs != null && prefs.ContainsKey("theme") && prefs["theme"] != null ? prefs["theme"].ToString() : string.Empty;
+                return (theme == "light" || theme == "dark") ? theme : string.Empty;
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        private static void WriteTheme(string theme)
+        {
+            if (theme != "light" && theme != "dark") return;
+            File.WriteAllText(Path.Combine(_workspaceDir, "ui-prefs.json"), "{\"theme\":\"" + theme + "\"}", new UTF8Encoding(false));
         }
 
         private static Dictionary<string, object> DeserializeDict(JavaScriptSerializer ser, string bodyText)
@@ -504,6 +695,9 @@ namespace SaneWindowsHost
                         string name = dict.ContainsKey("Name") && dict["Name"] != null ? dict["Name"].ToString() : id;
                         string displayPath = dict.ContainsKey("DisplayPath") && dict["DisplayPath"] != null ? dict["DisplayPath"].ToString() : string.Empty;
                         long sizeBytes = dict.ContainsKey("SizeBytes") && dict["SizeBytes"] != null ? Convert.ToInt64(dict["SizeBytes"]) : 0L;
+                        string effect = dict.ContainsKey("Effect") && dict["Effect"] != null ? dict["Effect"].ToString() : string.Empty;
+                        string risk = dict.ContainsKey("Risk") && dict["Risk"] != null ? dict["Risk"].ToString() : "review";
+                        string actionType = dict.ContainsKey("ActionType") && dict["ActionType"] != null ? dict["ActionType"].ToString() : string.Empty;
                         items.Add(new Dictionary<string, object>
                         {
                             { "id", id },
@@ -511,8 +705,11 @@ namespace SaneWindowsHost
                             { "category", ClassifyCleanupCategory(id, name) },
                             { "path", displayPath },
                             { "sizeBytes", sizeBytes },
-                            { "sizeLabel", sizeBytes > 0 ? FormatByteSize(sizeBytes) : "Dynamic" },
-                            { "selected", true }
+                            { "sizeLabel", sizeBytes > 0 ? FormatByteSize(sizeBytes) : "Unknown until run" },
+                            { "effect", effect },
+                            { "risk", risk },
+                            { "isCommand", actionType == "Command" },
+                            { "selected", risk == "low" }
                         });
                     }
                 }
@@ -534,7 +731,7 @@ namespace SaneWindowsHost
             }
             finally
             {
-                try { if (File.Exists(tempJson)) File.Delete(tempJson); } catch { }
+                try { if (File.Exists(tempJson)) File.Delete(tempJson); } catch (Exception ex) { Debug.WriteLine(ex.Message); }
             }
         }
 
@@ -555,77 +752,25 @@ namespace SaneWindowsHost
             return string.Format("{0} B", bytes);
         }
 
-        private static List<Dictionary<string, object>> ParseSetupDiffs(string outputText)
+        private static Dictionary<string, object> RunSetupPlan(JavaScriptSerializer ser)
         {
-            var diffs = new List<Dictionary<string, object>>();
-            if (string.IsNullOrEmpty(outputText)) return diffs;
-
-            bool inPlannedTable = false;
-            foreach (string raw in outputText.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None))
+            string tempJson = Path.Combine(Path.GetTempPath(), "sane_win_plan_" + Guid.NewGuid().ToString("N") + ".json");
+            try
             {
-                string trimmed = raw.Trim();
-                if (string.IsNullOrEmpty(trimmed)) continue;
-
-                if (trimmed.StartsWith("Category") && trimmed.Contains("Description") && trimmed.Contains("New Value"))
+                var res = RunPowerShell("setup.ps1", "-VerboseOutput -PlanJson \"" + tempJson + "\"");
+                bool ran = res.ContainsKey("ok") && Convert.ToBoolean(res["ok"]);
+                if (!ran || !File.Exists(tempJson))
                 {
-                    inPlannedTable = true;
-                    continue;
+                    res["ok"] = false;
+                    return res;
                 }
-                if (inPlannedTable && trimmed.StartsWith("---"))
-                {
-                    continue;
-                }
-                if (inPlannedTable && trimmed.StartsWith("==="))
-                {
-                    inPlannedTable = false;
-                    continue;
-                }
-                if (inPlannedTable)
-                {
-                    string[] cols = Regex.Split(trimmed, @"\s{2,}");
-                    if (cols.Length >= 4)
-                    {
-                        diffs.Add(new Dictionary<string, object>
-                        {
-                            { "status", "Pending" },
-                            { "section", cols[0] },
-                            { "target", cols[1] },
-                            { "action", cols[2] + " -> " + cols[3] }
-                        });
-                        continue;
-                    }
-                }
-
-                var skipMatch = Regex.Match(trimmed, @"^\[SKIPPED\]\s+([^:]+):\s*(.+)$");
-                if (skipMatch.Success)
-                {
-                    string fullKey = skipMatch.Groups[1].Value.Trim();
-                    string[] keyParts = fullKey.Split(new[] { '.' }, 2);
-                    diffs.Add(new Dictionary<string, object>
-                    {
-                        { "status", "Skipped" },
-                        { "section", keyParts.Length > 0 ? keyParts[0] : "system" },
-                        { "target", keyParts.Length > 1 ? keyParts[1] : fullKey },
-                        { "action", skipMatch.Groups[2].Value.Trim() }
-                    });
-                    continue;
-                }
-
-                var okMatch = Regex.Match(trimmed, @"^\[UNCHANGED\]\s+([^:]+):\s*(.+)$");
-                if (okMatch.Success)
-                {
-                    string fullKey = okMatch.Groups[1].Value.Trim();
-                    string[] keyParts = fullKey.Split(new[] { '.' }, 2);
-                    diffs.Add(new Dictionary<string, object>
-                    {
-                        { "status", "Unchanged" },
-                        { "section", keyParts.Length > 0 ? keyParts[0] : "system" },
-                        { "target", keyParts.Length > 1 ? keyParts[1] : fullKey },
-                        { "action", okMatch.Groups[2].Value.Trim() }
-                    });
-                }
+                res["plan"] = ser.Deserialize<Dictionary<string, object>>(File.ReadAllText(tempJson, Encoding.UTF8));
+                return res;
             }
-            return diffs;
+            finally
+            {
+                try { if (File.Exists(tempJson)) File.Delete(tempJson); } catch (Exception ex) { Debug.WriteLine(ex.Message); }
+            }
         }
 
         private static List<Dictionary<string, object>> ParseToolingTable(string outputText)
@@ -636,7 +781,7 @@ namespace SaneWindowsHost
             foreach (string raw in outputText.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None))
             {
                 string cleaned = raw.Replace("\0", string.Empty).Trim();
-                var m = Regex.Match(cleaned, @"^(git|uv|python|pnpm|npm|cargo|docker|wsl)\s+(Installed|Missing)\s+(.+)$", RegexOptions.IgnoreCase);
+                var m = Regex.Match(cleaned, @"^(git|uv|python|pnpm|npm|cargo|docker|wsl|grep|nano)\s+(Installed|Missing)\s+(.+)$", RegexOptions.IgnoreCase);
                 if (!m.Success) continue;
 
                 string ver = m.Groups[3].Value.Trim();
@@ -662,18 +807,38 @@ namespace SaneWindowsHost
 
             Dictionary<string, object> current = null;
             List<Dictionary<string, object>> items = null;
+            List<Dictionary<string, object>> lists = null;
+            List<object> activeList = null;
+            string lastComment = string.Empty;
             foreach (string rawLine in File.ReadAllLines(cfgPath, Encoding.UTF8))
             {
                 string trimmed = rawLine.Trim();
-                if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith("#")) continue;
+                if (string.IsNullOrEmpty(trimmed))
+                {
+                    lastComment = string.Empty;
+                    continue;
+                }
+                if (trimmed.StartsWith("#"))
+                {
+                    string text = trimmed.TrimStart('#').Trim();
+                    if (text.Length > 0 && !text.StartsWith("---") && !text.StartsWith("==="))
+                    {
+                        lastComment = lastComment.Length == 0 ? text : lastComment + " " + text;
+                    }
+                    continue;
+                }
                 var secMatch = Regex.Match(rawLine, @"^([a-zA-Z0-9_]+):\s*$");
                 if (secMatch.Success)
                 {
                     current = new Dictionary<string, object>();
                     items = new List<Dictionary<string, object>>();
+                    lists = new List<Dictionary<string, object>>();
                     current["name"] = secMatch.Groups[1].Value;
                     current["items"] = items;
+                    current["lists"] = lists;
                     sections.Add(current);
+                    activeList = null;
+                    lastComment = string.Empty;
                     continue;
                 }
                 var boolMatch = Regex.Match(rawLine, @"^\s{2}([a-zA-Z0-9_]+):\s*(true|false)\s*$", RegexOptions.IgnoreCase);
@@ -682,9 +847,34 @@ namespace SaneWindowsHost
                     items.Add(new Dictionary<string, object>
                     {
                         { "key", boolMatch.Groups[1].Value },
-                        { "enabled", string.Equals(boolMatch.Groups[2].Value, "true", StringComparison.OrdinalIgnoreCase) }
+                        { "enabled", string.Equals(boolMatch.Groups[2].Value, "true", StringComparison.OrdinalIgnoreCase) },
+                        { "description", lastComment }
                     });
+                    activeList = null;
+                    lastComment = string.Empty;
+                    continue;
                 }
+                var listKeyMatch = Regex.Match(rawLine, @"^\s{2}([a-zA-Z0-9_]+):\s*$");
+                if (listKeyMatch.Success && lists != null)
+                {
+                    activeList = new List<object>();
+                    lists.Add(new Dictionary<string, object>
+                    {
+                        { "key", listKeyMatch.Groups[1].Value },
+                        { "values", activeList },
+                        { "description", lastComment }
+                    });
+                    lastComment = string.Empty;
+                    continue;
+                }
+                var listItemMatch = Regex.Match(rawLine, @"^\s{4}-\s+(.+)$");
+                if (listItemMatch.Success && activeList != null)
+                {
+                    activeList.Add(listItemMatch.Groups[1].Value.Trim());
+                    continue;
+                }
+                activeList = null;
+                lastComment = string.Empty;
             }
             return sections;
         }
@@ -750,6 +940,10 @@ namespace SaneWindowsHost
 
         private static Dictionary<string, object> RunPowerShell(string scriptName, string extraArgs)
         {
+            if (_embeddedWorkspace)
+            {
+                ExtractPayload(_workspaceDir);
+            }
             string scriptPath = Path.Combine(_workspaceDir, scriptName);
             if (!File.Exists(scriptPath))
             {
@@ -767,9 +961,10 @@ namespace SaneWindowsHost
             };
             using (Process proc = Process.Start(psi))
             {
+                Task<string> stderrTask = proc.StandardError.ReadToEndAsync();
                 string stdout = proc.StandardOutput.ReadToEnd();
-                string stderr = proc.StandardError.ReadToEnd();
-                proc.WaitForExit(120000);
+                proc.WaitForExit();
+                string stderr = stderrTask.Result;
                 string combined = (stdout + "\n" + stderr).Trim();
                 return new Dictionary<string, object> { { "ok", proc.ExitCode == 0 }, { "output", combined } };
             }
@@ -777,12 +972,15 @@ namespace SaneWindowsHost
 
         private static void WriteHttpResponse(NetworkStream stream, int status, string contentType, byte[] body)
         {
-            string statusText = status == 200 ? "OK" : "Not Found";
+            string statusText = status == 200 ? "OK" : (status == 403 ? "Forbidden" : (status == 405 ? "Method Not Allowed" : "Not Found"));
             string headers =
                 "HTTP/1.1 " + status + " " + statusText + "\r\n" +
                 "Content-Type: " + contentType + "\r\n" +
                 "Content-Length: " + body.Length + "\r\n" +
                 "Cache-Control: no-store\r\n" +
+                "X-Content-Type-Options: nosniff\r\n" +
+                "Referrer-Policy: no-referrer\r\n" +
+                "Content-Security-Policy: default-src 'self'; frame-ancestors 'none'\r\n" +
                 "Connection: close\r\n\r\n";
             byte[] headerBytes = Encoding.ASCII.GetBytes(headers);
             stream.Write(headerBytes, 0, headerBytes.Length);
