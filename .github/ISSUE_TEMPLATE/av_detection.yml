@@ -1,0 +1,43 @@
+name: Antivirus False-Positive Report
+description: Report an antivirus detection on a verified Sane Windows release binary
+title: "[AV Detection]: "
+labels: ["packaging"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Verify the file SHA-256 matches `SHA256SUMS.txt` on the release page before submitting.
+  - type: input
+    id: release_tag
+    attributes:
+      label: Release tag
+      placeholder: e.g. v0.1.3
+    validations:
+      required: true
+  - type: input
+    id: av_product
+    attributes:
+      label: Antivirus product and version
+      placeholder: e.g. Microsoft Defender / Malwarebytes
+    validations:
+      required: true
+  - type: input
+    id: detection_name
+    attributes:
+      label: Detection name
+      placeholder: e.g. Trojan:Win32/...
+    validations:
+      required: true
+  - type: input
+    id: sha256
+    attributes:
+      label: Local SHA-256 checksum
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional context
+      placeholder: VirusTotal link or scan details
+    validations:
+      required: false

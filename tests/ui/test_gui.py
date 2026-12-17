@@ -151,7 +151,7 @@ def test_settings_render_with_descriptions_and_footer(browser: Browser, base_url
     page, _ = open_app(browser, base_url)
     assert page.locator(".setting-row").count() >= 40
     assert page.locator(".setting-desc").count() >= 40
-    expect(page.locator(".list-note").first).to_contain_text("Bloatware List")
+    expect(page.locator(".list-editor-title").first).to_contain_text("Bloatware List")
     expect(page.get_by_test_id("footer.info")).to_contain_text("Sane Windows")
     expect(page.get_by_test_id("footer.info")).to_contain_text("Workspace:")
     shot(page, "tweaks_1440_dark.png")
@@ -331,3 +331,20 @@ def test_no_console_errors_on_load(browser: Browser, base_url: str) -> None:
     expect(page.locator(".setting-row").first).to_be_visible()
     assert errors == []
     context.close()
+
+
+def test_list_editors_support_add_remove_and_defender_warning(browser: Browser, base_url: str) -> None:
+    """List settings render with add/remove controls and a security warning for Defender."""
+    page, _ = open_app(browser, base_url)
+    def_editor = page.get_by_test_id("list.developer.defender_dev_exclusions")
+    expect(def_editor).to_be_visible()
+    warn_text = def_editor.locator(".list-warning").text_content() or ""
+    assert "not scan files" in warn_text
+    def_input = def_editor.locator(".list-add-input")
+    def_input.fill("cargo.exe")
+    def_editor.get_by_role("button", name="Add").click()
+    expect(def_editor).to_contain_text("cargo.exe")
+    assert "cargo.exe" in (def_editor.text_content() or "")
+    def_editor.get_by_role("button", name="Remove cargo.exe").click()
+    expect(def_editor).not_to_contain_text("cargo.exe")
+    page.context.close()

@@ -594,10 +594,7 @@ namespace SaneWindowsHost
             }
             if (reqPath == "/api/tooling/status")
             {
-                var res = RunPowerShell("check-tooling.ps1", "");
-                string outStr = res.ContainsKey("output") ? Convert.ToString(res["output"]) : string.Empty;
-                res["tools"] = ParseToolingTable(outStr);
-                return ser.Serialize(res);
+                return ser.Serialize(RunToolingCommand(ser, ""));
             }
             if (reqPath == "/api/tooling/action")
             {
@@ -609,10 +606,7 @@ namespace SaneWindowsHost
                 {
                     flag = string.IsNullOrEmpty(flag) ? ("-Tool " + toolName) : (flag + " -Tool " + toolName);
                 }
-                var res = RunPowerShell("check-tooling.ps1", flag);
-                string outStr = res.ContainsKey("output") ? Convert.ToString(res["output"]) : string.Empty;
-                res["tools"] = ParseToolingTable(outStr);
-                return ser.Serialize(res);
+                return ser.Serialize(RunToolingCommand(ser, flag));
             }
             return ser.Serialize(new Dictionary<string, object> { { "ok", false }, { "error", "Unknown endpoint" } });
         }
@@ -773,30 +767,83 @@ namespace SaneWindowsHost
             }
         }
 
-        private static List<Dictionary<string, object>> ParseToolingTable(string outputText)
+        private static Dictionary<string, object> RunToolingCommand(JavaScriptSerializer ser, string extraFlags)
         {
-            var rows = new List<Dictionary<string, object>>();
-            if (string.IsNullOrEmpty(outputText)) return rows;
-
-            foreach (string raw in outputText.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None))
+            string tempJson = Path.Combine(Path.GetTempPath(), "sane_win_tools_" + Guid.NewGuid().ToString("N") + ".json");
+            try
             {
-                string cleaned = raw.Replace("\0", string.Empty).Trim();
-                var m = Regex.Match(cleaned, @"^(git|uv|python|pnpm|npm|cargo|docker|wsl|grep|nano)\s+(Installed|Missing)\s+(.+)$", RegexOptions.IgnoreCase);
-                if (!m.Success) continue;
-
-                string ver = m.Groups[3].Value.Trim();
-                if (Regex.IsMatch(ver, @"^(?:[A-Za-z0-9\.\:]\s+){3,}"))
+                string args = (string.IsNullOrWhiteSpace(extraFlags) ? "" : extraFlags.Trim() + " ") + "-ExportJson -ExportPath \"" + tempJson + "\"";
+                var res = RunPowerShell("check-tooling.ps1", args);
+                var rows = new List<Dictionary<string, object>>();
+                if (File.Exists(tempJson))
                 {
-                    ver = Regex.Replace(ver, @"(?<=\S)\s(?=\S)", string.Empty);
+                    var parsed = ser.Deserialize<Dictionary<string, object>>(File.ReadAllText(tempJson, Encoding.UTF8)) ?? new Dictionary<string, object>();
+                    var rawTools = parsed.ContainsKey("Tools") ? parsed["Tools"] as System.Collections.IEnumerable : null;
+                    if (rawTools != null)
+                    {
+                        foreach (object itemObj in rawTools)
+                        {
+                            var dict = itemObj as Dictionary<string, object>;
+                            if (dict == null) continue;
+                            string tool = dict.ContainsKey("Tool") && dict["Tool"] != null ? dict["Tool"].ToString().ToLowerInvariant() : string.Empty;
+                            string status = dict.ContainsKey("Status") && dict["Status"] != null ? dict["Status"].ToString() : "Unknown";
+                            string version = dict.ContainsKey("Version") && dict["Version"] != null ? dict["Version"].ToString() : string.Empty;
+                            rows.Add(new Dictionary<string, object>
+                            {
+                                { "tool", tool },
+                                { "status", status },
+                                { "version", version }
+                            });
+                        }
+                    }
                 }
-                rows.Add(new Dictionary<string, object>
-                {
-                    { "tool", m.Groups[1].Value.ToLowerInvariant() },
-                    { "status", m.Groups[2].Value },
-                    { "version", ver }
-                });
+                res["tools"] = rows;
+                return res;
             }
-            return rows;
+            finally
+            {
+                try { if (File.Exists(tempJson)) File.Delete(tempJson); } catch (Exception ex) { Debug.WriteLine(ex.Message); }
+            }
+        }
+
+        private static void EnsureDefaultDefenderList(List<Dictionary<string, object>> sections)
+        {
+            foreach (var sec in sections)
+            {
+                if (!string.Equals(Convert.ToString(sec["name"]), "developer", StringComparison.OrdinalIgnoreCase)) continue;
+                var lists = sec["lists"] as List<Dictionary<string, object>>;
+                if (lists == null) continue;
+                bool hasDefender = false;
+                foreach (var lst in lists)
+                {
+                    if (string.Equals(Convert.ToString(lst["key"]), "defender_dev_exclusions", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasDefender = true;
+                        break;
+                    }
+                }
+                if (!hasDefender)
+                {
+                    lists.Insert(0, new Dictionary<string, object>
+                    {
+                        { "key", "defender_dev_exclusions" },
+                        { "values", new List<object>() },
+                        { "description", "Security trade-off: files opened by an excluded process are not scanned by Windows Defender." }
+                    });
+                }
+            }
+        }
+
+        private static List<string> ParseInlineListValues(string inner)
+        {
+            var result = new List<string>();
+            if (string.IsNullOrWhiteSpace(inner)) return result;
+            foreach (string part in inner.Split(','))
+            {
+                string trimmedItem = part.Trim().Trim('\'', '"');
+                if (!string.IsNullOrEmpty(trimmedItem)) result.Add(trimmedItem);
+            }
+            return result;
         }
 
         private static List<Dictionary<string, object>> ParseConfigYaml()
@@ -854,6 +901,21 @@ namespace SaneWindowsHost
                     lastComment = string.Empty;
                     continue;
                 }
+                var inlineListMatch = Regex.Match(rawLine, @"^\s{2}([a-zA-Z0-9_]+):\s*\[(.*)\]\s*$");
+                if (inlineListMatch.Success && lists != null)
+                {
+                    var vals = new List<object>();
+                    foreach (string s in ParseInlineListValues(inlineListMatch.Groups[2].Value)) vals.Add(s);
+                    lists.Add(new Dictionary<string, object>
+                    {
+                        { "key", inlineListMatch.Groups[1].Value },
+                        { "values", vals },
+                        { "description", lastComment }
+                    });
+                    activeList = null;
+                    lastComment = string.Empty;
+                    continue;
+                }
                 var listKeyMatch = Regex.Match(rawLine, @"^\s{2}([a-zA-Z0-9_]+):\s*$");
                 if (listKeyMatch.Success && lists != null)
                 {
@@ -870,13 +932,36 @@ namespace SaneWindowsHost
                 var listItemMatch = Regex.Match(rawLine, @"^\s{4}-\s+(.+)$");
                 if (listItemMatch.Success && activeList != null)
                 {
-                    activeList.Add(listItemMatch.Groups[1].Value.Trim());
+                    activeList.Add(listItemMatch.Groups[1].Value.Trim().Trim('\'', '"'));
                     continue;
                 }
                 activeList = null;
                 lastComment = string.Empty;
             }
+            EnsureDefaultDefenderList(sections);
             return sections;
+        }
+
+        private static string SanitizeListValue(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            string cleaned = raw.Replace("\r", "").Replace("\n", "").Trim();
+            cleaned = cleaned.Trim('\'', '"').Trim();
+            return cleaned;
+        }
+
+        private static void AppendYamlListBlock(List<string> output, string key, List<string> vals)
+        {
+            if (vals.Count == 0)
+            {
+                output.Add("  " + key + ": []");
+                return;
+            }
+            output.Add("  " + key + ":");
+            foreach (string v in vals)
+            {
+                output.Add("    - " + v);
+            }
         }
 
         private static void SaveConfigYaml(Dictionary<string, object> req)
@@ -884,6 +969,7 @@ namespace SaneWindowsHost
             string cfgPath = Path.Combine(_workspaceDir, "config.yaml");
             if (!File.Exists(cfgPath) || !req.ContainsKey("sections")) return;
             var updates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var listUpdates = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             var secList = req["sections"] as object[];
             if (secList == null)
             {
@@ -895,16 +981,43 @@ namespace SaneWindowsHost
                 foreach (object secObj in secList)
                 {
                     var secDict = secObj as Dictionary<string, object>;
-                    if (secDict == null || !secDict.ContainsKey("items")) continue;
-                    var itemArr = secDict["items"] as System.Collections.ArrayList;
-                    if (itemArr == null) continue;
-                    foreach (object itemObj in itemArr)
+                    if (secDict == null) continue;
+                    var itemArr = secDict.ContainsKey("items") ? secDict["items"] as System.Collections.IEnumerable : null;
+                    if (itemArr != null)
                     {
-                        var itemDict = itemObj as Dictionary<string, object>;
-                        if (itemDict == null) continue;
-                        string key = itemDict["key"].ToString();
-                        bool enabled = Convert.ToBoolean(itemDict["enabled"]);
-                        updates[key] = enabled ? "true" : "false";
+                        foreach (object itemObj in itemArr)
+                        {
+                            var itemDict = itemObj as Dictionary<string, object>;
+                            if (itemDict == null) continue;
+                            string key = itemDict["key"].ToString();
+                            bool enabled = Convert.ToBoolean(itemDict["enabled"]);
+                            updates[key] = enabled ? "true" : "false";
+                        }
+                    }
+                    var listArr = secDict.ContainsKey("lists") ? secDict["lists"] as System.Collections.IEnumerable : null;
+                    if (listArr != null)
+                    {
+                        foreach (object listObj in listArr)
+                        {
+                            var listDict = listObj as Dictionary<string, object>;
+                            if (listDict == null || !listDict.ContainsKey("key")) continue;
+                            string listKey = listDict["key"].ToString();
+                            var cleanVals = new List<string>();
+                            var rawVals = listDict.ContainsKey("values") ? listDict["values"] as System.Collections.IEnumerable : null;
+                            if (rawVals != null)
+                            {
+                                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                                foreach (object rv in rawVals)
+                                {
+                                    string clean = SanitizeListValue(rv == null ? string.Empty : rv.ToString());
+                                    if (!string.IsNullOrEmpty(clean) && seen.Add(clean))
+                                    {
+                                        cleanVals.Add(clean);
+                                    }
+                                }
+                            }
+                            listUpdates[listKey] = cleanVals;
+                        }
                     }
                 }
             }
@@ -912,15 +1025,61 @@ namespace SaneWindowsHost
             lock (FileLock)
             {
                 string[] lines = File.ReadAllLines(cfgPath, Encoding.UTF8);
+                var outLines = new List<string>();
+                string skipListKey = null;
+                var writtenLists = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
                 for (int i = 0; i < lines.Length; i++)
                 {
-                    var m = Regex.Match(lines[i], @"^(\s{2})([a-zA-Z0-9_]+):\s*(true|false)(\s*)$", RegexOptions.IgnoreCase);
+                    string line = lines[i];
+                    if (skipListKey != null)
+                    {
+                        if (Regex.IsMatch(line, @"^\s{4}-\s+"))
+                        {
+                            continue;
+                        }
+                        skipListKey = null;
+                    }
+
+                    var m = Regex.Match(line, @"^(\s{2})([a-zA-Z0-9_]+):\s*(true|false)(\s*)$", RegexOptions.IgnoreCase);
                     if (m.Success && updates.ContainsKey(m.Groups[2].Value))
                     {
-                        lines[i] = m.Groups[1].Value + m.Groups[2].Value + ": " + updates[m.Groups[2].Value] + m.Groups[4].Value;
+                        outLines.Add(m.Groups[1].Value + m.Groups[2].Value + ": " + updates[m.Groups[2].Value] + m.Groups[4].Value);
+                        continue;
                     }
+
+                    var listBlockM = Regex.Match(line, @"^\s{2}([a-zA-Z0-9_]+):\s*(\[.*\])?\s*$");
+                    if (listBlockM.Success && listUpdates.ContainsKey(listBlockM.Groups[1].Value))
+                    {
+                        string lk = listBlockM.Groups[1].Value;
+                        AppendYamlListBlock(outLines, lk, listUpdates[lk]);
+                        writtenLists.Add(lk);
+                        if (string.IsNullOrEmpty(listBlockM.Groups[2].Value))
+                        {
+                            skipListKey = lk;
+                        }
+                        continue;
+                    }
+
+                    var commentedListM = Regex.Match(line, @"^\s*#\s*(defender_dev_exclusions):\s*\[.*\]\s*$");
+                    if (commentedListM.Success && listUpdates.ContainsKey(commentedListM.Groups[1].Value))
+                    {
+                        string lk = commentedListM.Groups[1].Value;
+                        if (listUpdates[lk].Count > 0)
+                        {
+                            AppendYamlListBlock(outLines, lk, listUpdates[lk]);
+                        }
+                        else
+                        {
+                            outLines.Add(line);
+                        }
+                        writtenLists.Add(lk);
+                        continue;
+                    }
+
+                    outLines.Add(line);
                 }
-                File.WriteAllLines(cfgPath, lines, new UTF8Encoding(false));
+                File.WriteAllLines(cfgPath, outLines.ToArray(), new UTF8Encoding(false));
             }
         }
 

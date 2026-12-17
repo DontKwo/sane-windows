@@ -162,4 +162,26 @@ Describe "SaneWindows host API" {
         $res.Headers | Should -Match "X-Content-Type-Options: nosniff"
         $res.Headers | Should -Match "Content-Security-Policy: default-src 'self'; frame-ancestors 'none'"
     }
+
+    It "Updates and persists bloatware_list and defender_dev_exclusions via /api/config" {
+        $cfgRes = Invoke-RawHttp -Port $script:Port -Method GET -Path "/api/config" -HostHeader $script:GoodHost -Token $script:Token
+        $parsed = $cfgRes.Body | ConvertFrom-Json
+        $uiSec = $parsed.sections | Where-Object { $_.name -eq "ui_debloat" }
+        $devSec = $parsed.sections | Where-Object { $_.name -eq "developer" }
+        ($devSec.lists | Where-Object { $_.key -eq "defender_dev_exclusions" }) | Should -Not -BeNullOrEmpty
+
+        $uiSec.lists[0].values = @("Microsoft.BingNews")
+        $defList = $devSec.lists | Where-Object { $_.key -eq "defender_dev_exclusions" }
+        $defList.values = @("git.exe", "uv.exe")
+
+        $savePayload = @{ sections = $parsed.sections } | ConvertTo-Json -Depth 10
+        $saveRes = Invoke-RawHttp -Port $script:Port -Method POST -Path "/api/config" -HostHeader $script:GoodHost -Token $script:Token -Body $savePayload
+        ($saveRes.Body | ConvertFrom-Json).ok | Should -Be $true
+
+        $cfgAfter = (Invoke-RawHttp -Port $script:Port -Method GET -Path "/api/config" -HostHeader $script:GoodHost -Token $script:Token).Body | ConvertFrom-Json
+        $uiAfter = ($cfgAfter.sections | Where-Object { $_.name -eq "ui_debloat" }).lists | Where-Object { $_.key -eq "bloatware_list" }
+        $defAfter = ($cfgAfter.sections | Where-Object { $_.name -eq "developer" }).lists | Where-Object { $_.key -eq "defender_dev_exclusions" }
+        @($uiAfter.values) | Should -Be @("Microsoft.BingNews")
+        @($defAfter.values) | Should -Be @("git.exe", "uv.exe")
+    }
 }
