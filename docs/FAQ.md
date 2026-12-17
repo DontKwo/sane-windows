@@ -14,7 +14,7 @@ Sane Windows adjusts standard OS registry settings, Explorer preferences, and te
 ## Troubleshooting
 
 ### Why did Windows SmartScreen warn when opening the `.exe`?
-Independently published executables without commercial EV certificates trigger Microsoft Defender SmartScreen on first launch. Verify the download came from [DontKwo/sane-windows Releases](https://github.com/DontKwo/sane-windows/releases/latest) and follow [Windows Installation Guide](INSTALLATION.md).
+Independently published executables without commercial EV certificates trigger Microsoft Defender SmartScreen on first launch. Verify the download came from [DontKwo/sane-windows Releases](https://github.com/DontKwo/sane-windows/releases/latest), compare the SHA-256 hash against `SHA256SUMS.txt` (or verify GitHub build provenance via `gh attestation verify`), and follow [Windows Installation Guide](INSTALLATION.md). If an antivirus product flags a verified release, file an [Antivirus False-Positive Report](https://github.com/DontKwo/sane-windows/issues/new?template=av_detection.yml).
 
 ### Why didn't a specific tweak apply?
 1. Confirm the toggle is `true` in `config.yaml` and saved before applying.
@@ -29,10 +29,10 @@ Independently published executables without commercial EV certificates trigger M
 | "Open with Code" and "Open in Windows Terminal" menu entries | Yes |
 | git `core.autocrlf`, Windows Terminal settings, Unix command setup | Yes |
 | Removed apps (`remove_bloatware_apps`) | No. Reinstall from Microsoft Store. |
-| Disabled scheduled tasks (`disable_telemetry_tasks`) | No. Re-enable in Task Scheduler. |
-| Defender exclusions (`defender_dev_exclusions`) | No. `Remove-MpPreference -ExclusionProcess <name>` as administrator. |
-| DNS servers (`secure_dns_provider`) | No. Set `secure_dns_provider: 'off'` and apply, or reset the adapter. |
-| Ultimate Performance plan, Search index exclusions, PowerShell profile shortcuts | No |
+| Disabled scheduled tasks (`disable_telemetry_tasks`) | Yes (re-enables tasks that were active in snapshot) |
+| Defender exclusions (`defender_dev_exclusions`) | Yes (removes exclusions added by Sane Windows) |
+| DNS servers (`secure_dns_provider`) | Yes (restores previous per-adapter static servers or DHCP) |
+| Ultimate Performance plan, Search index exclusions, PowerShell profile shortcuts | Yes |
 
 Everything in the "No" rows is off in the default configuration.
 

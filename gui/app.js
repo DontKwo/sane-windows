@@ -151,8 +151,13 @@
         const haystack = (item.key + " " + sec.name + " " + (item.description || "")).toLowerCase();
         return !term || haystack.includes(term);
       });
-      if (visibleItems.length === 0) return;
-      shown += visibleItems.length;
+      const visibleLists = (sec.lists || []).filter(function (lst) {
+        const vals = (lst.values || []).join(" ");
+        const haystack = (lst.key + " " + sec.name + " " + (lst.description || "") + " " + vals).toLowerCase();
+        return !term || haystack.includes(term);
+      });
+      if (visibleItems.length === 0 && visibleLists.length === 0) return;
+      shown += visibleItems.length + visibleLists.length;
 
       const card = document.createElement("div");
       card.className = "card";
@@ -191,15 +196,9 @@
         card.appendChild(row);
       });
 
-      if (!term) {
-        (sec.lists || []).forEach(function (list) {
-          const note = document.createElement("p");
-          note.className = "list-note";
-          const values = (list.values || []).join(", ");
-          note.textContent = formatLabel(list.key) + ": " + (values || "none") + ". Edit config.yaml to change this list.";
-          card.appendChild(note);
-        });
-      }
+      visibleLists.forEach(function (list) {
+        card.appendChild(buildListEditor(sec.name, list));
+      });
 
       host.appendChild(card);
     });
@@ -207,6 +206,90 @@
     if (shown === 0) {
       addMutedParagraph(host, "No settings match \"" + state.filter + "\".");
     }
+  }
+
+  function buildListEditor(sectionName, list) {
+    if (!Array.isArray(list.values)) list.values = [];
+    const wrap = document.createElement("div");
+    wrap.className = "list-editor";
+    wrap.dataset.testid = "list." + sectionName + "." + list.key;
+
+    const title = document.createElement("div");
+    title.className = "list-editor-title";
+    title.textContent = formatLabel(list.key);
+    wrap.appendChild(title);
+
+    if (list.key === "defender_dev_exclusions") {
+      const warn = document.createElement("div");
+      warn.className = "notice notice-warn list-warning";
+      warn.setAttribute("role", "note");
+      warn.textContent = "Security warning: Windows Defender does not scan files opened by excluded processes. Only add trusted developer executables.";
+      wrap.appendChild(warn);
+    } else if (list.description) {
+      const desc = document.createElement("div");
+      desc.className = "setting-desc";
+      desc.textContent = list.description;
+      wrap.appendChild(desc);
+    }
+
+    const itemsBox = document.createElement("div");
+    itemsBox.className = "list-items";
+    if (list.values.length === 0) {
+      addMutedParagraph(itemsBox, "No entries configured.");
+    } else {
+      list.values.forEach(function (val, idx) {
+        const chip = document.createElement("div");
+        chip.className = "list-chip";
+        const span = document.createElement("span");
+        span.textContent = val;
+        const rmBtn = document.createElement("button");
+        rmBtn.type = "button";
+        rmBtn.className = "btn-secondary list-remove-btn";
+        rmBtn.textContent = "Remove";
+        rmBtn.setAttribute("aria-label", "Remove " + val);
+        rmBtn.addEventListener("click", function () {
+          list.values.splice(idx, 1);
+          renderTweaks();
+        });
+        chip.appendChild(span);
+        chip.appendChild(rmBtn);
+        itemsBox.appendChild(chip);
+      });
+    }
+    wrap.appendChild(itemsBox);
+
+    const addRow = document.createElement("div");
+    addRow.className = "list-add-row";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "search-input list-add-input";
+    input.placeholder = list.key === "defender_dev_exclusions" ? "e.g. node.exe" : "Add package id...";
+    input.setAttribute("aria-label", "Add entry to " + formatLabel(list.key));
+    const addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.className = "btn-secondary";
+    addBtn.textContent = "Add";
+    function submitNewEntry() {
+      const nextVal = input.value.trim();
+      if (!nextVal) return;
+      if (!list.values.some(function (existing) { return existing.toLowerCase() === nextVal.toLowerCase(); })) {
+        list.values.push(nextVal);
+      }
+      input.value = "";
+      renderTweaks();
+    }
+    addBtn.addEventListener("click", submitNewEntry);
+    input.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        submitNewEntry();
+      }
+    });
+    addRow.appendChild(input);
+    addRow.appendChild(addBtn);
+    wrap.appendChild(addRow);
+
+    return wrap;
   }
 
   function renderPlan(plan) {

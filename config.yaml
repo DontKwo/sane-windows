@@ -29,7 +29,7 @@ privacy:
   # Disables feedback popups ("How likely are you to recommend Windows...")
   disable_feedback_prompts: true
 
-  # Disables six telemetry and customer experience scheduled tasks. Not undone by -Revert.
+  # Disables six telemetry and customer experience scheduled tasks.
   disable_telemetry_tasks: false
 
   # Disables Suggested Actions (clipboard tracking for numbers and dates)
@@ -94,7 +94,7 @@ performance:
   # Disables Fast Startup (prevents hibernation-related kernel state corruption)
   disable_fast_startup: false
 
-  # Adds the hidden Windows "Ultimate Performance" power scheme. Not undone by -Revert.
+  # Adds the hidden Windows "Ultimate Performance" power scheme.
   unlock_ultimate_performance: false
 
   # Enables Hardware Accelerated GPU Scheduling
@@ -160,7 +160,7 @@ ui_debloat:
 # ------------------------------------------------------------------------------
 developer:
   # Defender process exclusions. Security trade-off: files opened by an excluded process are
-  # not scanned. Not undone by -Revert. Uncomment only if you accept that.
+  # not scanned. Uncomment only if you accept that.
   # defender_dev_exclusions: ['git.exe', 'cargo.exe', 'python.exe', 'uv.exe']
 
   # Enables Windows Developer Mode (sideloading and advanced dev features)
@@ -172,7 +172,7 @@ developer:
   # Configures git global core.autocrlf to true (avoids line-ending issues)
   configure_git_autocrlf: false
 
-  # Adds PowerShell aliases ('which', 'll') and PSReadLine prediction to your profile. Not undone by -Revert.
+  # Adds PowerShell aliases ('which', 'll') and PSReadLine prediction to your profile.
   enable_powershell_shortcuts: false
 
   # Installs Git for Windows GNU tools (if needed) and exposes Linux commands (rm, grep, nano, ls, cat, cp, mv, find, sed, awk, touch, etc.) in PowerShell and cmd
@@ -187,7 +187,7 @@ developer:
   # Requires Ctrl+Shift+C to copy and Ctrl+Shift+V to paste in Terminal & PowerShell
   require_ctrl_shift_copy_paste: false
 
-  # Excludes developer directories (node_modules, .venv, etc.) from the Windows Search index. Not undone by -Revert.
+  # Excludes developer directories (node_modules, .venv, etc.) from the Windows Search index.
   exclude_dev_folders_from_search: false
 
 # ------------------------------------------------------------------------------
@@ -205,5 +205,5 @@ windows_update:
 # ------------------------------------------------------------------------------
 network:
   # DNS servers for all active adapters ('cloudflare' | 'quad9' | 'off'). Plain DNS: DoH is not
-  # configured. Not undone by -Revert. Uncomment to manage DNS.
+  # configured. Uncomment to manage DNS.
   # secure_dns_provider: 'cloudflare'

@@ -384,13 +384,7 @@ function Get-ManualUndoSettings {
     param()
     # Settings that -Revert does not undo. Shown as "Manual" in the plan.
     return @(
-        'privacy.disable_telemetry_tasks',
-        'performance.unlock_ultimate_performance',
-        'ui_debloat.remove_bloatware_apps',
-        'developer.defender_dev_exclusions',
-        'developer.enable_powershell_shortcuts',
-        'developer.exclude_dev_folders_from_search',
-        'network.secure_dns_provider'
+        'ui_debloat.remove_bloatware_apps'
     )
 }
 
@@ -469,33 +463,280 @@ function Remove-RegValSafe {
     }
 }
 
-function Test-SearchIndexerExclusionsConfigured {
+function Get-SearchIndexerExcludedFolders {
+    $excluded = [System.Collections.Generic.List[string]]::new()
     try {
         $type = [Type]::GetTypeFromProgID("Search.SearchManager")
-        if ($null -eq $type) { return $false }
+        if ($null -eq $type) { return @() }
         $sm = [Activator]::CreateInstance($type)
-        if ($null -eq $sm) { return $false }
+        if ($null -eq $sm) { return @() }
         $csm = $sm.GetCatalog("SystemIndex").GetCrawlScopeManager()
         $rules = $csm.EnumerateScopeRules()
-        $foundAll = $true
-        $devPaths = @("node_modules", ".venv", "target", ".cargo")
-        foreach ($folder in $devPaths) {
+        foreach ($folder in @("node_modules", ".venv", "target", ".cargo")) {
             $pattern = "file:///*/$folder/*"  # noqa: 26
-            $hasRule = $false
             if ($null -ne $rules) {
                 foreach ($rule in $rules) {
                     if ($rule.Pattern -eq $pattern -and -not $rule.FollowFlags) {
-                        $hasRule = $true
+                        $excluded.Add($folder)
                         break
                     }
                 }
             }
-            if (-not $hasRule) { $foundAll = $false; break }
         }
-        return $foundAll
-    } catch {
+    } catch { Write-Verbose $_.Exception.Message }
+    return @($excluded)
+}
+
+function Test-SearchIndexerExclusionsConfigured {
+    $excluded = Get-SearchIndexerExcludedFolders
+    return ($excluded.Count -eq 4)
+}
+
+function Remove-SearchIndexerExclusion {
+    param([string[]]$Folders = @("node_modules", ".venv", "target", ".cargo"))
+    if (-not (Test-IsAdmin)) {
+        Write-Warn "Removing Windows Search Indexer exclusions requires Administrator privileges."
         return $false
     }
+    try {
+        $type = [Type]::GetTypeFromProgID("Search.SearchManager")
+        if ($null -eq $type) { return $false }
+        $sm = [Activator]::CreateInstance($type)
+        $csm = $sm.GetCatalog("SystemIndex").GetCrawlScopeManager()
+        foreach ($folder in $Folders) {
+            $csm.RemoveScopeRule("file:///*/$folder/*")  # noqa: 26
+        }
+        $csm.SaveAll()
+        return $true
+    } catch {
+        Write-Warn "Could not remove Windows Search Indexer exclusions: $_"
+        return $false
+    }
+}
+
+function Get-TelemetryTaskTargets {
+    return @(
+        @{ Path = "\Microsoft\Windows\Application Experience\"; Name = "Microsoft Compatibility Appraiser" },
+        @{ Path = "\Microsoft\Windows\Application Experience\"; Name = "Microsoft Compatibility Appraiser Exp" },
+        @{ Path = "\Microsoft\Windows\Application Experience\"; Name = "ProgramDataUpdater" },
+        @{ Path = "\Microsoft\Windows\Customer Experience Improvement Program\"; Name = "Consolidator" },
+        @{ Path = "\Microsoft\Windows\Customer Experience Improvement Program\"; Name = "UsbCeip" },
+        @{ Path = "\Microsoft\Windows\DiskDiagnostic\"; Name = "Microsoft-Windows-DiskDiagnosticDataCollector" }
+    )
+}
+
+function Restore-ScheduledTaskSnapshot {
+    param(
+        $ScheduledTasks,
+        [bool]$IsAdmin = (Test-IsAdmin),
+        [scriptblock]$GetStateFn = $null,
+        [scriptblock]$EnableTaskFn = $null
+    )
+    $res = @{ reverted = 0; skippedAdmin = 0 }
+    if ($null -eq $ScheduledTasks) { return $res }
+    foreach ($entry in $ScheduledTasks) {
+        if (-not $entry.State -or $entry.State -eq "Disabled") { continue }
+        $currState = if ($GetStateFn) {
+            & $GetStateFn $entry.Path $entry.Name
+        } else {
+            $obj = Get-ScheduledTask -TaskPath $entry.Path -TaskName $entry.Name -ErrorAction SilentlyContinue
+            if ($null -ne $obj) { [string]$obj.State } else { $null }
+        }
+        if ($currState -eq "Disabled") {
+            if (-not $IsAdmin) {
+                Write-Warn "Not reverted (needs administrator): Scheduled task $($entry.Path)$($entry.Name)"
+                $res.skippedAdmin++
+                continue
+            }
+            if ($EnableTaskFn) {
+                & $EnableTaskFn $entry.Path $entry.Name
+            } else {
+                $null = Enable-ScheduledTask -TaskPath $entry.Path -TaskName $entry.Name -ErrorAction SilentlyContinue
+            }
+            Write-Changed "privacy" $entry.Name "Disabled" "$($entry.State)"
+            $res.reverted++
+        }
+    }
+    return $res
+}
+
+function Restore-DefenderExclusionsSnapshot {
+    param(
+        [string[]]$OriginalExclusions = @(),
+        [string[]]$TargetExclusions = @(),
+        $CurrentExclusions = $null,
+        [bool]$IsAdmin = (Test-IsAdmin),
+        [scriptblock]$RemoveFn = $null
+    )
+    $res = @{ reverted = 0; skippedAdmin = 0 }
+    $origSet = @{}
+    foreach ($o in @($OriginalExclusions)) {
+        if (-not [string]::IsNullOrWhiteSpace($o)) { $origSet[$o.ToLowerInvariant()] = $true }
+    }
+    $targetSet = @{}
+    $hasTargets = (@($TargetExclusions).Count -gt 0)
+    foreach ($t in @($TargetExclusions)) {
+        if (-not [string]::IsNullOrWhiteSpace($t)) { $targetSet[$t.ToLowerInvariant()] = $true }
+    }
+    $curr = if ($null -ne $CurrentExclusions) {
+        @($CurrentExclusions)
+    } else {
+        try {
+            $mp = Get-MpPreference -ErrorAction SilentlyContinue
+            if ($mp -and $mp.ExclusionProcess) { @($mp.ExclusionProcess) } else { @() }
+        } catch { @() }
+    }
+    foreach ($proc in $curr) {
+        if ([string]::IsNullOrWhiteSpace($proc)) { continue }
+        $key = $proc.ToLowerInvariant()
+        if ($origSet.ContainsKey($key)) { continue }
+        if ($hasTargets -and -not $targetSet.ContainsKey($key)) { continue }
+        if (-not $IsAdmin) {
+            Write-Warn "Not reverted (needs administrator): Defender exclusion $proc"
+            $res.skippedAdmin++
+            continue
+        }
+        if ($RemoveFn) {
+            & $RemoveFn $proc
+        } else {
+            Remove-MpPreference -ExclusionProcess $proc -ErrorAction SilentlyContinue
+        }
+        Write-Changed "developer" $proc "Excluded" "Removed (did not originally exist)"
+        $res.reverted++
+    }
+    return $res
+}
+
+function Get-AdapterDnsSnapshot {
+    $adapters = @()
+    if (-not (Get-Command Get-NetAdapter -ErrorAction SilentlyContinue)) { return $adapters }
+    try {
+        $active = Get-NetAdapter | Where-Object { $_.Status -eq "Up" -and $_.Virtual -eq $false }
+        foreach ($a in $active) {
+            $guid = [string]$a.InterfaceGuid
+            $ns4 = Get-RegValSafe -KeyPath "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$guid" -ValName "NameServer"  # noqa: 26
+            $ns6 = Get-RegValSafe -KeyPath "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces\$guid" -ValName "NameServer"  # noqa: 26
+            $v4 = @((Get-DnsClientServerAddress -InterfaceAlias $a.Name -AddressFamily IPv4 -ErrorAction SilentlyContinue).ServerAddresses)
+            $v6 = @((Get-DnsClientServerAddress -InterfaceAlias $a.Name -AddressFamily IPv6 -ErrorAction SilentlyContinue).ServerAddresses)
+            $adapters += [ordered]@{
+                alias       = $a.Name
+                guid        = $guid
+                dhcpV4      = [string]::IsNullOrWhiteSpace([string]$ns4)
+                dhcpV6      = [string]::IsNullOrWhiteSpace([string]$ns6)
+                ipv4Servers = @($v4 | Where-Object { $_ })
+                ipv6Servers = @($v6 | Where-Object { $_ })
+            }
+        }
+    } catch { Write-Verbose $_.Exception.Message }
+    return $adapters
+}
+
+function Restore-AdapterDnsSnapshot {
+    param(
+        $SavedAdapters,
+        $CurrentAdapters = $null,
+        [bool]$IsAdmin = (Test-IsAdmin),
+        [scriptblock]$SetServersFn = $null,
+        [scriptblock]$ResetFn = $null
+    )
+    $res = @{ reverted = 0; skippedAdmin = 0 }
+    if ($null -eq $SavedAdapters) { return $res }
+    $currList = if ($null -ne $CurrentAdapters) { @($CurrentAdapters) } else { @(Get-AdapterDnsSnapshot) }
+    $currByAlias = @{}
+    foreach ($ca in $currList) {
+        if ($ca.alias) { $currByAlias[$ca.alias] = $ca }
+    }
+    foreach ($sa in @($SavedAdapters)) {
+        if (-not $sa.alias -or -not $currByAlias.ContainsKey($sa.alias)) { continue }
+        $ca = $currByAlias[$sa.alias]
+        $sameDhcp = ([bool]$sa.dhcpV4 -eq [bool]$ca.dhcpV4) -and ([bool]$sa.dhcpV6 -eq [bool]$ca.dhcpV6)
+        $sameV4 = ((@($sa.ipv4Servers) -join ',') -eq (@($ca.ipv4Servers) -join ','))
+        $sameV6 = ((@($sa.ipv6Servers) -join ',') -eq (@($ca.ipv6Servers) -join ','))
+        if ($sameDhcp -and $sameV4 -and $sameV6) { continue }
+        if (-not $IsAdmin) {
+            Write-Warn "Not reverted (needs administrator): DNS settings on $($sa.alias)"
+            $res.skippedAdmin++
+            continue
+        }
+        $wasDhcp = ([bool]$sa.dhcpV4 -and [bool]$sa.dhcpV6)
+        $savedServers = @(@($sa.ipv4Servers) + @($sa.ipv6Servers) | Where-Object { $_ })
+        if ($wasDhcp -or $savedServers.Count -eq 0) {
+            if ($ResetFn) { & $ResetFn $sa.alias } else { Set-DnsClientServerAddress -InterfaceAlias $sa.alias -ResetServerAddresses -ErrorAction SilentlyContinue }
+            Write-Changed "DNS" $sa.alias "Static" "DHCP Default"
+        } else {
+            if ($SetServersFn) { & $SetServersFn $sa.alias $savedServers } else { Set-DnsClientServerAddress -InterfaceAlias $sa.alias -ServerAddresses $savedServers -ErrorAction SilentlyContinue }
+            Write-Changed "DNS" $sa.alias "Modified" ($savedServers -join ', ')
+        }
+        $res.reverted++
+    }
+    return $res
+}
+
+function Get-DevShortcutProfilePaths {
+    $docs = [Environment]::GetFolderPath('MyDocuments')
+    if ([string]::IsNullOrEmpty($docs)) { $docs = $HOME }
+    return @(
+        (Join-Path $docs "WindowsPowerShell\Microsoft.PowerShell_profile.ps1"),
+        (Join-Path $docs "PowerShell\Microsoft.PowerShell_profile.ps1")
+    )
+}
+
+function Get-DevShortcutProfileStates {
+    param([string[]]$ProfilePaths = (Get-DevShortcutProfilePaths))
+    $states = [ordered]@{}
+    $marker = "# >>> Sane Windows Developer Ergonomics >>>"
+    foreach ($p in $ProfilePaths) {
+        $hasBlock = $false
+        if (Test-Path -LiteralPath $p) {
+            $raw = Get-Content -LiteralPath $p -Raw -ErrorAction SilentlyContinue
+            if ($raw -and $raw -match [regex]::Escape($marker)) {
+                $hasBlock = $true
+            }
+        }
+        $states[$p] = $hasBlock
+    }
+    return $states
+}
+
+function Restore-DevShortcutsSnapshot {
+    param(
+        $SavedStates,
+        [string[]]$ProfilePaths = (Get-DevShortcutProfilePaths)
+    )
+    $removed = 0
+    $blocks = @(
+        @{ Start = "# >>> Sane Windows Developer Ergonomics >>>"; End = "# <<< Sane Windows Developer Ergonomics <<<" },
+        @{ Start = "# >>> Useful Setup Developer Ergonomics >>>"; End = "# <<< Useful Setup Developer Ergonomics <<<" }
+    )
+    foreach ($p in $ProfilePaths) {
+        $hadBefore = $false
+        if ($null -ne $SavedStates) {
+            $prop = $SavedStates.PSObject.Properties[$p]
+            if ($null -ne $prop -and $prop.Value -eq $true) { $hadBefore = $true }
+        }
+        if ($hadBefore -or -not (Test-Path -LiteralPath $p)) { continue }
+        $raw = Get-Content -LiteralPath $p -Raw -ErrorAction SilentlyContinue
+        if (-not $raw) { continue }
+        $updated = $raw
+        $changed = $false
+        foreach ($blk in $blocks) {
+            if ($updated -match [regex]::Escape($blk.Start)) {
+                $pat = "(?s)(?:\r?\n)*" + [regex]::Escape($blk.Start) + ".*?" + [regex]::Escape($blk.End) + "(?:\r?\n)*"
+                $updated = [regex]::Replace($updated, $pat, "`r`n")
+                $changed = $true
+            }
+        }
+        if ($changed) {
+            $trimmed = $updated.Trim()
+            if ($trimmed.Length -gt 0) {
+                [System.IO.File]::WriteAllText($p, ($trimmed + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+            } else {
+                [System.IO.File]::WriteAllText($p, "", (New-Object System.Text.UTF8Encoding($false)))
+            }
+            $removed++
+        }
+    }
+    return $removed
 }
 
 function Add-SearchIndexerExclusion {
@@ -605,16 +846,46 @@ function Find-WindowsTerminalPath {
     return "wt.exe"
 }
 
-function Test-UltimatePerformanceUnlocked {
+function Get-ListedPowerSchemeGuids {
+    param([string[]]$PowerCfgLines = $null)
+    $lines = if ($null -ne $PowerCfgLines) { $PowerCfgLines } else { @(powercfg /list 2>$null) }
+    $guids = [System.Collections.Generic.List[string]]::new()
+    foreach ($line in $lines) {
+        if ($line -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})') {
+            $guids.Add($matches[1].ToLowerInvariant())
+        }
+    }
+    return @($guids)
+}
+
+function Test-UltimatePerformanceSchemeGuid {
+    param(
+        [string]$Guid,
+        [string]$SchemesRegRoot = "HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes"  # noqa: 26
+    )
+    if ($Guid -eq "e9a42b02-d5df-448d-aa00-03f14749eb61") { return $true }
     try {
-        $schemes = Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes" -ErrorAction SilentlyContinue  # noqa: 26
-        foreach ($s in $schemes) {
-            $fn = (Get-ItemProperty $s.PSPath -Name "FriendlyName" -ErrorAction SilentlyContinue).FriendlyName
-            if ($fn -like "*Ultimate Performance*" -or $s.PSChildName -eq "e9a42b02-d5df-448d-aa00-03f14749eb61") {
+        $keyPath = Join-Path $SchemesRegRoot $Guid
+        if (Test-Path -LiteralPath $keyPath) {
+            $fn = (Get-ItemProperty -LiteralPath $keyPath -Name "FriendlyName" -ErrorAction SilentlyContinue).FriendlyName
+            if ($fn -match 'powrprof\.dll,-19\b' -or $fn -like "*Ultimate Performance*") {
                 return $true
             }
         }
     } catch { Write-Verbose $_.Exception.Message }
+    return $false
+}
+
+function Test-UltimatePerformanceUnlocked {
+    param(
+        [string[]]$PowerCfgLines = $null,
+        [string]$SchemesRegRoot = "HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes"  # noqa: 26
+    )
+    foreach ($guid in (Get-ListedPowerSchemeGuids -PowerCfgLines $PowerCfgLines)) {
+        if (Test-UltimatePerformanceSchemeGuid -Guid $guid -SchemesRegRoot $SchemesRegRoot) {
+            return $true
+        }
+    }
     return $false
 }
 
@@ -1807,7 +2078,41 @@ function Get-CurrentSystemState {
     # Power State
     $state.power = @{
         ultimatePerformanceUnlocked = (Test-UltimatePerformanceUnlocked)
+        schemeGuids                 = @(Get-ListedPowerSchemeGuids)
     }
+
+    # Telemetry Scheduled Tasks
+    $taskStates = @()
+    foreach ($t in (Get-TelemetryTaskTargets)) {
+        $tState = $null
+        try {
+            $taskObj = Get-ScheduledTask -TaskPath $t.Path -TaskName $t.Name -ErrorAction SilentlyContinue
+            if ($null -ne $taskObj) { $tState = [string]$taskObj.State }
+        } catch { Write-Verbose $_.Exception.Message }
+        $taskStates += [ordered]@{ Path = $t.Path; Name = $t.Name; State = $tState }
+    }
+    $state.scheduledTasks = $taskStates
+
+    # Defender Process Exclusions
+    $defExcl = @()
+    try {
+        $mpPref = Get-MpPreference -ErrorAction SilentlyContinue
+        if ($mpPref -and $mpPref.ExclusionProcess) {
+            $defExcl = @($mpPref.ExclusionProcess)
+        }
+    } catch { Write-Verbose $_.Exception.Message }
+    $state.defenderExclusions = $defExcl
+
+    # DNS Adapter Configurations
+    $state.dnsAdapters = @(Get-AdapterDnsSnapshot)
+
+    # Search Indexer Developer Exclusions
+    $state.searchIndexer = @{
+        excludedFolders = @(Get-SearchIndexerExcludedFolders)
+    }
+
+    # PowerShell Profile Developer Shortcuts
+    $state.profiles["devShortcuts"] = (Get-DevShortcutProfileStates)
 
     return $state
 }
@@ -2233,13 +2538,77 @@ if ($Revert) {
         $null = & "$ScriptDir\setup_duplicate_tab.ps1" -Uninstall
         Write-Info "PowerShell profile duplicate tab hooks removed."
     }
+    if ($snapData.profiles -and $snapData.profiles.PSObject.Properties['devShortcuts']) {
+        $profRemoved = Restore-DevShortcutsSnapshot -SavedStates $snapData.profiles.devShortcuts
+        if ($profRemoved -gt 0) {
+            Write-Changed "PowerShell profiles" "devShortcuts" "$profRemoved file(s)" "Developer shortcut block removed"
+            $revertedCount += $profRemoved
+        }
+    }
+
+    # Revert Telemetry Scheduled Tasks
+    if ($snapData.PSObject.Properties['scheduledTasks']) {
+        $taskRes = Restore-ScheduledTaskSnapshot -ScheduledTasks $snapData.scheduledTasks -IsAdmin (Test-IsAdmin)
+        $revertedCount += $taskRes.reverted
+        $skippedAdminCount += $taskRes.skippedAdmin
+    }
+
+    # Revert Defender Process Exclusions
+    if ($snapData.PSObject.Properties['defenderExclusions']) {
+        $targets = if ($snapData.PSObject.Properties['defenderTargetExclusions']) { @($snapData.defenderTargetExclusions) } else { @() }
+        $defRes = Restore-DefenderExclusionsSnapshot -OriginalExclusions @($snapData.defenderExclusions) -TargetExclusions $targets -IsAdmin (Test-IsAdmin)
+        $revertedCount += $defRes.reverted
+        $skippedAdminCount += $defRes.skippedAdmin
+    }
+
+    # Revert DNS Adapter Settings
+    if ($snapData.PSObject.Properties['dnsAdapters']) {
+        $dnsRes = Restore-AdapterDnsSnapshot -SavedAdapters $snapData.dnsAdapters -IsAdmin (Test-IsAdmin)
+        $revertedCount += $dnsRes.reverted
+        $skippedAdminCount += $dnsRes.skippedAdmin
+    }
+
+    # Revert Search Indexer Exclusions
+    if ($snapData.PSObject.Properties['searchIndexer'] -and $snapData.searchIndexer) {
+        $origExcluded = @($snapData.searchIndexer.excludedFolders)
+        $currExcluded = @(Get-SearchIndexerExcludedFolders)
+        $toRemove = @($currExcluded | Where-Object { $origExcluded -notcontains $_ })
+        if ($toRemove.Count -gt 0) {
+            if (-not (Test-IsAdmin)) {
+                Write-Warn "Not reverted (needs administrator): Search index exclusions ($($toRemove -join ', '))"
+                $skippedAdminCount++
+            } elseif (Remove-SearchIndexerExclusion -Folders $toRemove) {
+                Write-Changed "developer" "exclude_dev_folders_from_search" ($toRemove -join ', ') "Removed"
+                $revertedCount++
+            }
+        }
+    }
+
+    # Revert Ultimate Performance Power Scheme
+    if ($snapData.power -and $snapData.power.ultimatePerformanceUnlocked -eq $false) {
+        $origGuids = if ($snapData.power.PSObject.Properties['schemeGuids']) { @($snapData.power.schemeGuids) } else { @() }
+        foreach ($g in (Get-ListedPowerSchemeGuids)) {
+            if ($origGuids -notcontains $g -and (Test-UltimatePerformanceSchemeGuid -Guid $g)) {
+                $fallbackGuid = if ($origGuids.Count -gt 0) { $origGuids[0] } else { "381b4222-f694-41f0-9685-ff5bb260df2e" }
+                $null = powercfg /setactive $fallbackGuid 2>$null
+                $null = powercfg /delete $g 2>$null
+                if ($LASTEXITCODE -eq 0) {
+                    Write-Changed "performance" "unlock_ultimate_performance" $g "Deleted scheme"
+                    $revertedCount++
+                } else {
+                    Write-Warn "Not reverted (needs administrator): Power scheme $g"
+                    $skippedAdminCount++
+                }
+            }
+        }
+    }
 
     if ($explorerNeedsRestart) {
         Restart-ExplorerSafely -Unattended:$Yes -SkipRestart:$NoExplorerRestart
     }
 
     Write-Host "`nReversion complete! $revertedCount settings restored to snapshot state." -ForegroundColor Green
-    Write-Host "Not undone by -Revert: removed apps, disabled scheduled tasks, Defender exclusions, DNS servers, the Ultimate Performance plan, Search index exclusions and the PowerShell profile shortcut block. See docs/FAQ.md." -ForegroundColor Yellow
+    Write-Host "Not undone by -Revert: removed apps (remove_bloatware_apps). See docs/FAQ.md." -ForegroundColor Yellow
     if ($skippedAdminCount -gt 0) {
         Write-Host "$skippedAdminCount machine-wide value(s) were NOT reverted. Run .\setup.ps1 -Revert from an administrator PowerShell." -ForegroundColor Red
         exit 2
@@ -2326,63 +2695,47 @@ function Check-RegChange {
 # 1. Privacy & Anti-Telemetry Settings
 Write-Step "Inspecting Privacy & Anti-Telemetry Settings..."
 
-if ($null -ne $config['privacy']['disable_telemetry']) {
-    $teleVal = if ($config['privacy']['disable_telemetry']) { 0 } else { 3 }
-    Check-RegChange -Category "privacy" -SettingName "disable_telemetry_policies" -RegPath "HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection" -ValName "AllowTelemetry" -DesiredValue $teleVal  # noqa: 26
-    Check-RegChange -Category "privacy" -SettingName "disable_telemetry_system" -RegPath "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\DataCollection" -ValName "AllowTelemetry" -DesiredValue $teleVal  # noqa: 26
+if ($config['privacy']['disable_telemetry']) {
+    Check-RegChange -Category "privacy" -SettingName "disable_telemetry_policies" -RegPath "HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection" -ValName "AllowTelemetry" -DesiredValue 0  # noqa: 26
+    Check-RegChange -Category "privacy" -SettingName "disable_telemetry_system" -RegPath "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\DataCollection" -ValName "AllowTelemetry" -DesiredValue 0  # noqa: 26
 }
 
-if ($null -ne $config['privacy']['disable_advertising_id']) {
-    $adVal = if ($config['privacy']['disable_advertising_id']) { 0 } else { 1 }
-    Check-RegChange -Category "privacy" -SettingName "advertising_id" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo" -ValName "Enabled" -DesiredValue $adVal  # noqa: 26
-    Check-RegChange -Category "privacy" -SettingName "tailored_experiences" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy" -ValName "TailoredExperiencesWithDiagnosticDataEnabled" -DesiredValue $adVal  # noqa: 26
+if ($config['privacy']['disable_advertising_id']) {
+    Check-RegChange -Category "privacy" -SettingName "advertising_id" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo" -ValName "Enabled" -DesiredValue 0  # noqa: 26
+    Check-RegChange -Category "privacy" -SettingName "tailored_experiences" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy" -ValName "TailoredExperiencesWithDiagnosticDataEnabled" -DesiredValue 0  # noqa: 26
 }
 
-if ($null -ne $config['privacy']['disable_bing_search']) {
-    $bingBox = if ($config['privacy']['disable_bing_search']) { 1 } else { 0 }
-    $bingVal = if ($config['privacy']['disable_bing_search']) { 0 } else { 1 }
-    Check-RegChange -Category "privacy" -SettingName "disable_search_box_suggestions" -RegPath "HKCU:\Software\Policies\Microsoft\Windows\Explorer" -ValName "DisableSearchBoxSuggestions" -DesiredValue $bingBox  # noqa: 26
-    Check-RegChange -Category "privacy" -SettingName "bing_search_enabled" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Search" -ValName "BingSearchEnabled" -DesiredValue $bingVal  # noqa: 26
-    Check-RegChange -Category "privacy" -SettingName "cortana_consent" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Search" -ValName "CortanaConsent" -DesiredValue $bingVal  # noqa: 26
+if ($config['privacy']['disable_bing_search']) {
+    Check-RegChange -Category "privacy" -SettingName "disable_search_box_suggestions" -RegPath "HKCU:\Software\Policies\Microsoft\Windows\Explorer" -ValName "DisableSearchBoxSuggestions" -DesiredValue 1  # noqa: 26
+    Check-RegChange -Category "privacy" -SettingName "bing_search_enabled" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Search" -ValName "BingSearchEnabled" -DesiredValue 0  # noqa: 26
+    Check-RegChange -Category "privacy" -SettingName "cortana_consent" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Search" -ValName "CortanaConsent" -DesiredValue 0  # noqa: 26
 }
 
-if ($null -ne $config['privacy']['disable_activity_history']) {
-    $actVal = if ($config['privacy']['disable_activity_history']) { 0 } else { 1 }
-    Check-RegChange -Category "privacy" -SettingName "activity_feed" -RegPath "HKLM:\SOFTWARE\Policies\Microsoft\Windows\System" -ValName "EnableActivityFeed" -DesiredValue $actVal  # noqa: 26
-    Check-RegChange -Category "privacy" -SettingName "publish_user_activities" -RegPath "HKLM:\SOFTWARE\Policies\Microsoft\Windows\System" -ValName "PublishUserActivities" -DesiredValue $actVal  # noqa: 26
-    Check-RegChange -Category "privacy" -SettingName "upload_user_activities" -RegPath "HKLM:\SOFTWARE\Policies\Microsoft\Windows\System" -ValName "UploadUserActivities" -DesiredValue $actVal  # noqa: 26
+if ($config['privacy']['disable_activity_history']) {
+    Check-RegChange -Category "privacy" -SettingName "activity_feed" -RegPath "HKLM:\SOFTWARE\Policies\Microsoft\Windows\System" -ValName "EnableActivityFeed" -DesiredValue 0  # noqa: 26
+    Check-RegChange -Category "privacy" -SettingName "publish_user_activities" -RegPath "HKLM:\SOFTWARE\Policies\Microsoft\Windows\System" -ValName "PublishUserActivities" -DesiredValue 0  # noqa: 26
+    Check-RegChange -Category "privacy" -SettingName "upload_user_activities" -RegPath "HKLM:\SOFTWARE\Policies\Microsoft\Windows\System" -ValName "UploadUserActivities" -DesiredValue 0  # noqa: 26
 }
 
-if ($null -ne $config['privacy']['disable_feedback_prompts']) {
-    $siufVal = if ($config['privacy']['disable_feedback_prompts']) { 0 } else { 1 }
-    $fbNotif = if ($config['privacy']['disable_feedback_prompts']) { 1 } else { 0 }
-    Check-RegChange -Category "privacy" -SettingName "siuf_period" -RegPath "HKCU:\Software\Microsoft\Siuf\Rules" -ValName "NumberOfSIUFInPeriod" -DesiredValue $siufVal  # noqa: 26
-    Check-RegChange -Category "privacy" -SettingName "feedback_notifications" -RegPath "HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection" -ValName "DoNotShowFeedbackNotifications" -DesiredValue $fbNotif  # noqa: 26
+if ($config['privacy']['disable_feedback_prompts']) {
+    Check-RegChange -Category "privacy" -SettingName "siuf_period" -RegPath "HKCU:\Software\Microsoft\Siuf\Rules" -ValName "NumberOfSIUFInPeriod" -DesiredValue 0  # noqa: 26
+    Check-RegChange -Category "privacy" -SettingName "feedback_notifications" -RegPath "HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection" -ValName "DoNotShowFeedbackNotifications" -DesiredValue 1  # noqa: 26
 }
 
-if ($null -ne $config['privacy']['disable_suggested_actions']) {
-    $suggestedVal = if ($config['privacy']['disable_suggested_actions']) { 1 } else { 0 }
-    Check-RegChange -Category "privacy" -SettingName "disable_suggested_actions" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\SmartActionPlatform\SmartClipboard" -ValName "Disabled" -DesiredValue $suggestedVal  # noqa: 26
+if ($config['privacy']['disable_suggested_actions']) {
+    Check-RegChange -Category "privacy" -SettingName "disable_suggested_actions" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\SmartActionPlatform\SmartClipboard" -ValName "Disabled" -DesiredValue 1  # noqa: 26
 }
 
-if ($null -ne $config['privacy']['disable_diagtrack_service']) {
-    # 4 = Disabled, 2 = Automatic
-    $diagTrackVal = if ($config['privacy']['disable_diagtrack_service']) { 4 } else { 2 }
-    Check-RegChange -Category "privacy" -SettingName "disable_diagtrack_service" -RegPath "HKLM:\SYSTEM\CurrentControlSet\Services\DiagTrack" -ValName "Start" -DesiredValue $diagTrackVal  # noqa: 26
+if ($config['privacy']['disable_diagtrack_service']) {
+    # 4 = Disabled
+    Check-RegChange -Category "privacy" -SettingName "disable_diagtrack_service" -RegPath "HKLM:\SYSTEM\CurrentControlSet\Services\DiagTrack" -ValName "Start" -DesiredValue 4  # noqa: 26
 }
 
 if ($config['privacy']['disable_telemetry_tasks']) {
     if (-not $isAdmin) {
         Write-Skipped "privacy.disable_telemetry_tasks" "Requires Administrator elevation"
     } else {
-        $tasksToDisable = @(
-            @{ Path="\Microsoft\Windows\Application Experience\"; Name="Microsoft Compatibility Appraiser" },
-            @{ Path="\Microsoft\Windows\Application Experience\"; Name="Microsoft Compatibility Appraiser Exp" },
-            @{ Path="\Microsoft\Windows\Application Experience\"; Name="ProgramDataUpdater" },
-            @{ Path="\Microsoft\Windows\Customer Experience Improvement Program\"; Name="Consolidator" },
-            @{ Path="\Microsoft\Windows\Customer Experience Improvement Program\"; Name="UsbCeip" },
-            @{ Path="\Microsoft\Windows\DiskDiagnostic\"; Name="Microsoft-Windows-DiskDiagnosticDataCollector" }
-        )
+        $tasksToDisable = Get-TelemetryTaskTargets
         $activeTasks = [System.Collections.ArrayList]@()
         foreach ($t in $tasksToDisable) {
             $taskObj = Get-ScheduledTask -TaskPath $t.Path -TaskName $t.Name -ErrorAction SilentlyContinue
@@ -2408,144 +2761,105 @@ if ($config['privacy']['disable_telemetry_tasks']) {
 # 2. Explorer & Navigation Sanity
 Write-Step "Inspecting File Explorer & Navigation Settings..."
 
-if ($null -ne $config['explorer']['show_file_extensions']) {
-    $extVal = if ($config['explorer']['show_file_extensions']) { 0 } else { 1 }
-    Check-RegChange -Category "explorer" -SettingName "show_file_extensions" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "HideFileExt" -DesiredValue $extVal  # noqa: 26
+if ($config['explorer']['show_file_extensions']) {
+    Check-RegChange -Category "explorer" -SettingName "show_file_extensions" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "HideFileExt" -DesiredValue 0  # noqa: 26
 }
 
-if ($null -ne $config['explorer']['show_hidden_files']) {
-    $hiddenVal = if ($config['explorer']['show_hidden_files']) { 1 } else { 2 }
-    Check-RegChange -Category "explorer" -SettingName "show_hidden_files" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "Hidden" -DesiredValue $hiddenVal  # noqa: 26
+if ($config['explorer']['show_hidden_files']) {
+    Check-RegChange -Category "explorer" -SettingName "show_hidden_files" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "Hidden" -DesiredValue 1  # noqa: 26
 }
 
-if ($null -ne $config['explorer']['launch_to_this_pc']) {
-    $launchVal = if ($config['explorer']['launch_to_this_pc']) { 1 } else { 2 }
-    Check-RegChange -Category "explorer" -SettingName "launch_to_this_pc" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "LaunchTo" -DesiredValue $launchVal  # noqa: 26
+if ($config['explorer']['launch_to_this_pc']) {
+    Check-RegChange -Category "explorer" -SettingName "launch_to_this_pc" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "LaunchTo" -DesiredValue 1  # noqa: 26
 }
 
-if ($null -ne $config['explorer']['show_full_path_in_title']) {
-    $fullPathVal = if ($config['explorer']['show_full_path_in_title']) { 1 } else { 0 }
-    Check-RegChange -Category "explorer" -SettingName "show_full_path_in_title" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\CabinetState" -ValName "FullPath" -DesiredValue $fullPathVal  # noqa: 26
+if ($config['explorer']['show_full_path_in_title']) {
+    Check-RegChange -Category "explorer" -SettingName "show_full_path_in_title" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\CabinetState" -ValName "FullPath" -DesiredValue 1  # noqa: 26
 }
 
-if ($null -ne $config['explorer']['show_seconds_in_clock']) {
-    $secVal = if ($config['explorer']['show_seconds_in_clock']) { 1 } else { 0 }
-    Check-RegChange -Category "explorer" -SettingName "show_seconds_in_clock" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "ShowSecondsInSystemClock" -DesiredValue $secVal  # noqa: 26
+if ($config['explorer']['show_seconds_in_clock']) {
+    Check-RegChange -Category "explorer" -SettingName "show_seconds_in_clock" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "ShowSecondsInSystemClock" -DesiredValue 1  # noqa: 26
 }
 
-if ($null -ne $config['explorer']['add_open_with_code']) {
+if ($config['explorer']['add_open_with_code']) {
     $codePath = Find-VsCodePath
     $hasVsCodeMenu = (Test-Path -LiteralPath "HKCU:\Software\Classes\Directory\Background\shell\VSCode")  # noqa: 26
-    if ($config['explorer']['add_open_with_code']) {
-        if (-not $codePath) {
-            Write-Skipped "explorer.add_open_with_code" "VS Code executable not found on system"
-        } elseif (-not $hasVsCodeMenu) {
-            Register-PlannedChange -Category "explorer" -SettingName "add_open_with_code" -CurrentValue "<none>" -DesiredValue "Add Open with Code to context menu" -AffectsExplorer $false -Arguments @($codePath) -Action {
-                param($cp)
-                Set-UserContextMenu -SubKeyPath "Software\Classes\Directory\Background\shell\VSCode" -MenuText "Open with Code" -IconPath $cp -CommandStr "`"$cp`" `"%V`""
-                Set-UserContextMenu -SubKeyPath "Software\Classes\Directory\shell\VSCode" -MenuText "Open with Code" -IconPath $cp -CommandStr "`"$cp`" `"%1`""
-                Set-UserContextMenu -SubKeyPath "Software\Classes\*\shell\VSCode" -MenuText "Open with Code" -IconPath $cp -CommandStr "`"$cp`" `"%1`""
-                Set-UserContextMenu -SubKeyPath "Software\Classes\Drive\shell\VSCode" -MenuText "Open with Code" -IconPath $cp -CommandStr "`"$cp`" `"%1`""
-            }
-        } else {
-            Write-Unchanged "explorer.add_open_with_code" "Registered"
+    if (-not $codePath) {
+        Write-Skipped "explorer.add_open_with_code" "VS Code executable not found on system"
+    } elseif (-not $hasVsCodeMenu) {
+        Register-PlannedChange -Category "explorer" -SettingName "add_open_with_code" -CurrentValue "<none>" -DesiredValue "Add Open with Code to context menu" -AffectsExplorer $false -Arguments @($codePath) -Action {
+            param($cp)
+            Set-UserContextMenu -SubKeyPath "Software\Classes\Directory\Background\shell\VSCode" -MenuText "Open with Code" -IconPath $cp -CommandStr "`"$cp`" `"%V`""
+            Set-UserContextMenu -SubKeyPath "Software\Classes\Directory\shell\VSCode" -MenuText "Open with Code" -IconPath $cp -CommandStr "`"$cp`" `"%1`""
+            Set-UserContextMenu -SubKeyPath "Software\Classes\*\shell\VSCode" -MenuText "Open with Code" -IconPath $cp -CommandStr "`"$cp`" `"%1`""
+            Set-UserContextMenu -SubKeyPath "Software\Classes\Drive\shell\VSCode" -MenuText "Open with Code" -IconPath $cp -CommandStr "`"$cp`" `"%1`""
         }
     } else {
-        if ($hasVsCodeMenu) {
-            Register-PlannedChange -Category "explorer" -SettingName "add_open_with_code" -CurrentValue "Registered" -DesiredValue "Remove Open with Code from context menu" -AffectsExplorer $false -Action {
-                Remove-UserContextMenu -SubKeyPath "Software\Classes\Directory\Background\shell\VSCode"
-                Remove-UserContextMenu -SubKeyPath "Software\Classes\Directory\shell\VSCode"
-                Remove-UserContextMenu -SubKeyPath "Software\Classes\*\shell\VSCode"
-                Remove-UserContextMenu -SubKeyPath "Software\Classes\Drive\shell\VSCode"
-            }
-        } else {
-            Write-Unchanged "explorer.add_open_with_code" "Not Registered"
-        }
+        Write-Unchanged "explorer.add_open_with_code" "Registered"
     }
 }
 
-if ($null -ne $config['explorer']['add_open_in_terminal']) {
+if ($config['explorer']['add_open_in_terminal']) {
     $wtPath = Find-WindowsTerminalPath
     $hasWtMenu = (Test-Path -LiteralPath "HKCU:\Software\Classes\Directory\Background\shell\wt")  # noqa: 26
-    if ($config['explorer']['add_open_in_terminal']) {
-        if (-not $hasWtMenu) {
-            Register-PlannedChange -Category "explorer" -SettingName "add_open_in_terminal" -CurrentValue "<none>" -DesiredValue "Add Open in Windows Terminal to context menu" -AffectsExplorer $false -Arguments @($wtPath) -Action {
-                param($wp)
-                Set-UserContextMenu -SubKeyPath "Software\Classes\Directory\Background\shell\wt" -MenuText "Open in Windows Terminal" -IconPath $wp -CommandStr "`"$wp`" -d `"%V`""
-                Set-UserContextMenu -SubKeyPath "Software\Classes\Directory\shell\wt" -MenuText "Open in Windows Terminal" -IconPath $wp -CommandStr "`"$wp`" -d `"%1`""
-                Set-UserContextMenu -SubKeyPath "Software\Classes\Drive\shell\wt" -MenuText "Open in Windows Terminal" -IconPath $wp -CommandStr "`"$wp`" -d `"%1`""
-            }
-        } else {
-            Write-Unchanged "explorer.add_open_in_terminal" "Registered"
+    if (-not $hasWtMenu) {
+        Register-PlannedChange -Category "explorer" -SettingName "add_open_in_terminal" -CurrentValue "<none>" -DesiredValue "Add Open in Windows Terminal to context menu" -AffectsExplorer $false -Arguments @($wtPath) -Action {
+            param($wp)
+            Set-UserContextMenu -SubKeyPath "Software\Classes\Directory\Background\shell\wt" -MenuText "Open in Windows Terminal" -IconPath $wp -CommandStr "`"$wp`" -d `"%V`""
+            Set-UserContextMenu -SubKeyPath "Software\Classes\Directory\shell\wt" -MenuText "Open in Windows Terminal" -IconPath $wp -CommandStr "`"$wp`" -d `"%1`""
+            Set-UserContextMenu -SubKeyPath "Software\Classes\Drive\shell\wt" -MenuText "Open in Windows Terminal" -IconPath $wp -CommandStr "`"$wp`" -d `"%1`""
         }
     } else {
-        if ($hasWtMenu) {
-            Register-PlannedChange -Category "explorer" -SettingName "add_open_in_terminal" -CurrentValue "Registered" -DesiredValue "Remove Open in Windows Terminal from context menu" -AffectsExplorer $false -Action {
-                Remove-UserContextMenu -SubKeyPath "Software\Classes\Directory\Background\shell\wt"
-                Remove-UserContextMenu -SubKeyPath "Software\Classes\Directory\shell\wt"
-                Remove-UserContextMenu -SubKeyPath "Software\Classes\Drive\shell\wt"
-            }
-        } else {
-            Write-Unchanged "explorer.add_open_in_terminal" "Not Registered"
-        }
+        Write-Unchanged "explorer.add_open_in_terminal" "Registered"
     }
 }
 
-if ($null -ne $config['explorer']['enable_taskbar_end_task']) {
+if ($config['explorer']['enable_taskbar_end_task']) {
     if (-not $script:IsWindows11_23H2) {
         Write-Skipped "explorer.enable_taskbar_end_task" "Requires Windows 11 23H2 (Build 22631+) or newer"
     } else {
-        $endTaskVal = if ($config['explorer']['enable_taskbar_end_task']) { 1 } else { 0 }
-        Check-RegChange -Category "explorer" -SettingName "enable_taskbar_end_task" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings" -ValName "TaskbarEndTask" -DesiredValue $endTaskVal  # noqa: 26
+        Check-RegChange -Category "explorer" -SettingName "enable_taskbar_end_task" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings" -ValName "TaskbarEndTask" -DesiredValue 1  # noqa: 26
     }
 }
 
-if ($null -ne $config['explorer']['disable_search_highlights']) {
-    $searchHighVal = if ($config['explorer']['disable_search_highlights']) { 0 } else { 1 }
-    Check-RegChange -Category "explorer" -SettingName "disable_search_highlights" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\SearchSettings" -ValName "IsDynamicSearchBoxEnabled" -DesiredValue $searchHighVal  # noqa: 26
+if ($config['explorer']['disable_search_highlights']) {
+    Check-RegChange -Category "explorer" -SettingName "disable_search_highlights" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\SearchSettings" -ValName "IsDynamicSearchBoxEnabled" -DesiredValue 0  # noqa: 26
 }
 
-if ($null -ne $config['explorer']['disable_store_app_prompt']) {
-    $storePromptVal = if ($config['explorer']['disable_store_app_prompt']) { 1 } else { 0 }
-    Check-RegChange -Category "explorer" -SettingName "disable_store_app_prompt" -RegPath "HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer" -ValName "NoUseStoreOpenWith" -DesiredValue $storePromptVal  # noqa: 26
+if ($config['explorer']['disable_store_app_prompt']) {
+    Check-RegChange -Category "explorer" -SettingName "disable_store_app_prompt" -RegPath "HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer" -ValName "NoUseStoreOpenWith" -DesiredValue 1  # noqa: 26
 }
 
-if ($null -ne $config['explorer']['disable_lock_screen_ads']) {
-    $lockAdVal = if ($config['explorer']['disable_lock_screen_ads']) { 0 } else { 1 }
-    Check-RegChange -Category "explorer" -SettingName "lock_screen_overlay" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager" -ValName "RotatingLockScreenOverlayEnabled" -DesiredValue $lockAdVal  # noqa: 26
-    Check-RegChange -Category "explorer" -SettingName "lock_screen_sub" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager" -ValName "SubscribedContent-338387Enabled" -DesiredValue $lockAdVal  # noqa: 26
+if ($config['explorer']['disable_lock_screen_ads']) {
+    Check-RegChange -Category "explorer" -SettingName "lock_screen_overlay" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager" -ValName "RotatingLockScreenOverlayEnabled" -DesiredValue 0  # noqa: 26
+    Check-RegChange -Category "explorer" -SettingName "lock_screen_sub" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager" -ValName "SubscribedContent-338387Enabled" -DesiredValue 0  # noqa: 26
 }
 
-if ($null -ne $config['explorer']['disable_snap_assist_popups']) {
-    $snapVal = if ($config['explorer']['disable_snap_assist_popups']) { 0 } else { 1 }
-    Check-RegChange -Category "explorer" -SettingName "snap_assist" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "SnapAssist" -DesiredValue $snapVal  # noqa: 26
-    Check-RegChange -Category "explorer" -SettingName "snap_assist_flyout" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "EnableSnapAssistFlyout" -DesiredValue $snapVal  # noqa: 26
-    Check-RegChange -Category "explorer" -SettingName "snap_bar" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "EnableSnapBar" -DesiredValue $snapVal  # noqa: 26
+if ($config['explorer']['disable_snap_assist_popups']) {
+    Check-RegChange -Category "explorer" -SettingName "snap_assist" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "SnapAssist" -DesiredValue 0  # noqa: 26
+    Check-RegChange -Category "explorer" -SettingName "snap_assist_flyout" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "EnableSnapAssistFlyout" -DesiredValue 0  # noqa: 26
+    Check-RegChange -Category "explorer" -SettingName "snap_bar" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "EnableSnapBar" -DesiredValue 0  # noqa: 26
 }
 
-if ($null -ne $config['explorer']['disable_mouse_sticky_corners']) {
-    $cornerVal = if ($config['explorer']['disable_mouse_sticky_corners']) { 0 } else { 6 }
-    Check-RegChange -Category "explorer" -SettingName "mouse_sticky_corners" -RegPath "HKCU:\Control Panel\Desktop" -ValName "MouseCornerClipLength" -DesiredValue $cornerVal  # noqa: 26
+if ($config['explorer']['disable_mouse_sticky_corners']) {
+    Check-RegChange -Category "explorer" -SettingName "mouse_sticky_corners" -RegPath "HKCU:\Control Panel\Desktop" -ValName "MouseCornerClipLength" -DesiredValue 0  # noqa: 26
 }
 
 
 # 3. Startup Speed & Performance
 Write-Step "Inspecting Startup & System Performance Settings..."
 
-if ($null -ne $config['performance']['disable_startup_delay']) {
-    $delayVal = if ($config['performance']['disable_startup_delay']) { 0 } else { 1 }
-    Check-RegChange -Category "performance" -SettingName "startup_delay" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize" -ValName "StartupDelayInMSec" -DesiredValue $delayVal  # noqa: 26
+if ($config['performance']['disable_startup_delay']) {
+    Check-RegChange -Category "performance" -SettingName "startup_delay" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize" -ValName "StartupDelayInMSec" -DesiredValue 0  # noqa: 26
 }
 
-if ($null -ne $config['performance']['disable_edge_background_tasks']) {
-    $edgeVal = if ($config['performance']['disable_edge_background_tasks']) { 0 } else { 1 }
-    Check-RegChange -Category "performance" -SettingName "edge_startup_boost" -RegPath "HKLM:\SOFTWARE\Policies\Microsoft\Edge" -ValName "StartupBoostEnabled" -DesiredValue $edgeVal  # noqa: 26
-    Check-RegChange -Category "performance" -SettingName "edge_background_mode" -RegPath "HKLM:\SOFTWARE\Policies\Microsoft\Edge" -ValName "BackgroundModeEnabled" -DesiredValue $edgeVal  # noqa: 26
+if ($config['performance']['disable_edge_background_tasks']) {
+    Check-RegChange -Category "performance" -SettingName "edge_startup_boost" -RegPath "HKLM:\SOFTWARE\Policies\Microsoft\Edge" -ValName "StartupBoostEnabled" -DesiredValue 0  # noqa: 26
+    Check-RegChange -Category "performance" -SettingName "edge_background_mode" -RegPath "HKLM:\SOFTWARE\Policies\Microsoft\Edge" -ValName "BackgroundModeEnabled" -DesiredValue 0  # noqa: 26
 }
 
-if ($null -ne $config['performance']['disable_fast_startup']) {
-    $fastStartVal = if ($config['performance']['disable_fast_startup']) { 0 } else { 1 }
-    Check-RegChange -Category "performance" -SettingName "disable_fast_startup" -RegPath "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power" -ValName "HiberbootEnabled" -DesiredValue $fastStartVal  # noqa: 26
+if ($config['performance']['disable_fast_startup']) {
+    Check-RegChange -Category "performance" -SettingName "disable_fast_startup" -RegPath "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power" -ValName "HiberbootEnabled" -DesiredValue 0  # noqa: 26
 }
 
 if ($config['performance']['unlock_ultimate_performance']) {
@@ -2559,113 +2873,92 @@ if ($config['performance']['unlock_ultimate_performance']) {
     }
 }
 
-if ($null -ne $config['performance']['enable_hardware_gpu_scheduling']) {
-    $hwSchVal = if ($config['performance']['enable_hardware_gpu_scheduling']) { 2 } else { 1 }
-    Check-RegChange -Category "performance" -SettingName "enable_hardware_gpu_scheduling" -RegPath "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers" -ValName "HwSchMode" -DesiredValue $hwSchVal  # noqa: 26
+if ($config['performance']['enable_hardware_gpu_scheduling']) {
+    Check-RegChange -Category "performance" -SettingName "enable_hardware_gpu_scheduling" -RegPath "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers" -ValName "HwSchMode" -DesiredValue 2  # noqa: 26
 }
 
 # 4. UI Cleanliness & De-bloat
 Write-Step "Inspecting UI Cleanliness & De-bloat Settings..."
 
-if ($null -ne $config['ui_debloat']['enable_dark_mode']) {
-    $darkVal = if ($config['ui_debloat']['enable_dark_mode']) { 0 } else { 1 }
-    Check-RegChange -Category "ui_debloat" -SettingName "dark_mode_apps" -RegPath "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize" -ValName "AppsUseLightTheme" -DesiredValue $darkVal  # noqa: 26
-    Check-RegChange -Category "ui_debloat" -SettingName "dark_mode_system" -RegPath "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize" -ValName "SystemUsesLightTheme" -DesiredValue $darkVal  # noqa: 26
+if ($config['ui_debloat']['enable_dark_mode']) {
+    Check-RegChange -Category "ui_debloat" -SettingName "dark_mode_apps" -RegPath "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize" -ValName "AppsUseLightTheme" -DesiredValue 0  # noqa: 26
+    Check-RegChange -Category "ui_debloat" -SettingName "dark_mode_system" -RegPath "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize" -ValName "SystemUsesLightTheme" -DesiredValue 0  # noqa: 26
 }
 
-if ($null -ne $config['ui_debloat']['classic_context_menu']) {
+if ($config['ui_debloat']['classic_context_menu']) {
     if (-not $script:IsWindows11) {
         Write-Skipped "ui_debloat.classic_context_menu" "Native to Windows 10 (Windows 11 only)"
     } else {
         $clsidKey = "HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}"  # noqa: 26
         $isClassic = (Test-Path "$clsidKey\InprocServer32")
-        if ($config['ui_debloat']['classic_context_menu']) {
-            if (-not $isClassic) {
-                Register-PlannedChange -Category "ui_debloat" -SettingName "classic_context_menu" -CurrentValue "Windows 11 Modern" -DesiredValue "Windows 10 Classic Style" -AffectsExplorer $true -Arguments @($clsidKey) -Action {
-                    param($k)
-                    $null = New-Item -Path "$k\InprocServer32" -Force
-                    $null = Set-Item -Path "$k\InprocServer32" -Value ""
-                }
-            } else {
-                Write-Unchanged "ui_debloat.classic_context_menu" "Enabled (Windows 10 Style)"
+        if (-not $isClassic) {
+            Register-PlannedChange -Category "ui_debloat" -SettingName "classic_context_menu" -CurrentValue "Windows 11 Modern" -DesiredValue "Windows 10 Classic Style" -AffectsExplorer $true -Arguments @($clsidKey) -Action {
+                param($k)
+                $null = New-Item -Path "$k\InprocServer32" -Force
+                $null = Set-Item -Path "$k\InprocServer32" -Value ""
             }
         } else {
-            if ($isClassic) {
-                Register-PlannedChange -Category "ui_debloat" -SettingName "classic_context_menu" -CurrentValue "Windows 10 Classic Style" -DesiredValue "Windows 11 Modern" -AffectsExplorer $true -Arguments @($clsidKey) -Action {
-                    param($k)
-                    Remove-Item -Path $k -Recurse -Force -ErrorAction SilentlyContinue
-                }
-            } else {
-                Write-Unchanged "ui_debloat.classic_context_menu" "Windows 11 Modern"
-            }
+            Write-Unchanged "ui_debloat.classic_context_menu" "Enabled (Windows 10 Style)"
         }
     }
 }
 
-if ($null -ne $config['ui_debloat']['left_align_taskbar']) {
+if ($config['ui_debloat']['left_align_taskbar']) {
     if (-not $script:IsWindows11) {
         Write-Skipped "ui_debloat.left_align_taskbar" "Windows 11 taskbar feature"
     } else {
-        $alignVal = if ($config['ui_debloat']['left_align_taskbar']) { 0 } else { 1 }
-        Check-RegChange -Category "ui_debloat" -SettingName "left_align_taskbar" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "TaskbarAl" -DesiredValue $alignVal  # noqa: 26
+        Check-RegChange -Category "ui_debloat" -SettingName "left_align_taskbar" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "TaskbarAl" -DesiredValue 0  # noqa: 26
     }
 }
 
-if ($null -ne $config['ui_debloat']['disable_aero_shake']) {
-    $shakeVal = if ($config['ui_debloat']['disable_aero_shake']) { 1 } else { 0 }
-    Check-RegChange -Category "ui_debloat" -SettingName "disable_aero_shake" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "DisallowShaking" -DesiredValue $shakeVal  # noqa: 26
+if ($config['ui_debloat']['disable_aero_shake']) {
+    Check-RegChange -Category "ui_debloat" -SettingName "disable_aero_shake" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "DisallowShaking" -DesiredValue 1  # noqa: 26
 }
 
-if ($null -ne $config['ui_debloat']['hide_taskbar_copilot_button']) {
+if ($config['ui_debloat']['hide_taskbar_copilot_button']) {
     if (-not $script:IsWindows11) {
         Write-Skipped "ui_debloat.hide_copilot" "Windows 11 taskbar feature"
     } else {
-        $copilotVal = if ($config['ui_debloat']['hide_taskbar_copilot_button']) { 0 } else { 1 }
-        Check-RegChange -Category "ui_debloat" -SettingName "hide_copilot" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "ShowCopilotButton" -DesiredValue $copilotVal  # noqa: 26
+        Check-RegChange -Category "ui_debloat" -SettingName "hide_copilot" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "ShowCopilotButton" -DesiredValue 0  # noqa: 26
     }
 }
 
-if ($null -ne $config['ui_debloat']['hide_taskbar_task_view']) {
-    $taskViewVal = if ($config['ui_debloat']['hide_taskbar_task_view']) { 0 } else { 1 }
-    Check-RegChange -Category "ui_debloat" -SettingName "hide_task_view" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "ShowTaskViewButton" -DesiredValue $taskViewVal  # noqa: 26
+if ($config['ui_debloat']['hide_taskbar_task_view']) {
+    Check-RegChange -Category "ui_debloat" -SettingName "hide_task_view" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "ShowTaskViewButton" -DesiredValue 0  # noqa: 26
 }
 
-if ($null -ne $config['ui_debloat']['hide_taskbar_widgets']) {
+if ($config['ui_debloat']['hide_taskbar_widgets']) {
     if (-not $script:IsWindows11) {
         Write-Skipped "ui_debloat.hide_widgets" "Windows 11 taskbar feature"
     } else {
-        $widgetsVal = if ($config['ui_debloat']['hide_taskbar_widgets']) { 0 } else { 1 }
-        Check-RegChange -Category "ui_debloat" -SettingName "hide_widgets" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "TaskbarDa" -DesiredValue $widgetsVal  # noqa: 26
+        Check-RegChange -Category "ui_debloat" -SettingName "hide_widgets" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "TaskbarDa" -DesiredValue 0  # noqa: 26
     }
 }
 
-if ($null -ne $config['ui_debloat']['disable_widgets_hover']) {
+if ($config['ui_debloat']['disable_widgets_hover']) {
     if (-not $script:IsWindows11) {
         Write-Skipped "ui_debloat.disable_widgets_hover" "Windows 11 widgets feature"
     } else {
-        $widgetsHoverVal = if ($config['ui_debloat']['disable_widgets_hover']) { 0 } else { 1 }
-        Check-RegChange -Category "ui_debloat" -SettingName "disable_widgets_hover" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "TaskbarDa" -DesiredValue $widgetsHoverVal  # noqa: 26
+        Check-RegChange -Category "ui_debloat" -SettingName "disable_widgets_hover" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "TaskbarDa" -DesiredValue 0  # noqa: 26
     }
 }
 
-if ($null -ne $config['ui_debloat']['disable_start_recommendations']) {
+if ($config['ui_debloat']['disable_start_recommendations']) {
     if (-not $script:IsWindows11) {
         Write-Skipped "ui_debloat.disable_start_recommendations" "Windows 11 Start Menu feature"
     } else {
-        $startRecsVal = if ($config['ui_debloat']['disable_start_recommendations']) { 0 } else { 1 }
-        Check-RegChange -Category "ui_debloat" -SettingName "disable_start_recommendations" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "Start_IrisRecommendations" -DesiredValue $startRecsVal  # noqa: 26
+        Check-RegChange -Category "ui_debloat" -SettingName "disable_start_recommendations" -RegPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -ValName "Start_IrisRecommendations" -DesiredValue 0  # noqa: 26
     }
 }
 
-if ($null -ne $config['ui_debloat']['silence_tips_and_suggestions']) {
-    $tipsVal = if ($config['ui_debloat']['silence_tips_and_suggestions']) { 0 } else { 1 }
+if ($config['ui_debloat']['silence_tips_and_suggestions']) {
     $cdm = "HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager"  # noqa: 26
-    Check-RegChange -Category "ui_debloat" -SettingName "silence_suggestions_338388" -RegPath $cdm -ValName "SubscribedContent-338388Enabled" -DesiredValue $tipsVal
-    Check-RegChange -Category "ui_debloat" -SettingName "silence_suggestions_338389" -RegPath $cdm -ValName "SubscribedContent-338389Enabled" -DesiredValue $tipsVal
-    Check-RegChange -Category "ui_debloat" -SettingName "silence_suggestions_353694" -RegPath $cdm -ValName "SubscribedContent-353694Enabled" -DesiredValue $tipsVal
-    Check-RegChange -Category "ui_debloat" -SettingName "silence_suggestions_353696" -RegPath $cdm -ValName "SubscribedContent-353696Enabled" -DesiredValue $tipsVal
-    Check-RegChange -Category "ui_debloat" -SettingName "soft_landing" -RegPath $cdm -ValName "SoftLandingEnabled" -DesiredValue $tipsVal
-    Check-RegChange -Category "ui_debloat" -SettingName "system_pane_suggestions" -RegPath $cdm -ValName "SystemPaneSuggestionsEnabled" -DesiredValue $tipsVal
+    Check-RegChange -Category "ui_debloat" -SettingName "silence_suggestions_338388" -RegPath $cdm -ValName "SubscribedContent-338388Enabled" -DesiredValue 0
+    Check-RegChange -Category "ui_debloat" -SettingName "silence_suggestions_338389" -RegPath $cdm -ValName "SubscribedContent-338389Enabled" -DesiredValue 0
+    Check-RegChange -Category "ui_debloat" -SettingName "silence_suggestions_353694" -RegPath $cdm -ValName "SubscribedContent-353694Enabled" -DesiredValue 0
+    Check-RegChange -Category "ui_debloat" -SettingName "silence_suggestions_353696" -RegPath $cdm -ValName "SubscribedContent-353696Enabled" -DesiredValue 0
+    Check-RegChange -Category "ui_debloat" -SettingName "soft_landing" -RegPath $cdm -ValName "SoftLandingEnabled" -DesiredValue 0
+    Check-RegChange -Category "ui_debloat" -SettingName "system_pane_suggestions" -RegPath $cdm -ValName "SystemPaneSuggestionsEnabled" -DesiredValue 0
 }
 
 # Bloatware App Removal
@@ -2716,30 +3009,18 @@ if ($config['ui_debloat']['remove_bloatware_apps'] -and $config['ui_debloat']['b
     }
 }
 
-if ($null -ne $config['ui_debloat']['disable_sticky_keys_popup']) {
+if ($config['ui_debloat']['disable_sticky_keys_popup']) {
     $skFlags = Get-RegValSafe -KeyPath "HKCU:\Control Panel\Accessibility\StickyKeys" -ValName "Flags"  # noqa: 26
     $isCurrentlyDisabled = if ($skFlags) { (([int]$skFlags) -band 4) -eq 0 } else { $false }
-    if ($config['ui_debloat']['disable_sticky_keys_popup']) {
-        if (-not $isCurrentlyDisabled) {
-            $displayOld = if ($skFlags) { "Enabled (Flags=$skFlags)" } else { "Enabled (Default)" }
-            Register-PlannedChange -Category "ui_debloat" -SettingName "disable_sticky_keys_popup" -CurrentValue $displayOld -DesiredValue "Disabled (No Popups)" -AffectsExplorer $false -Action {
-                Set-RegValSafe -KeyPath "HKCU:\Control Panel\Accessibility\StickyKeys" -ValName "Flags" -Value "506" -Type "String"  # noqa: 26
-                Set-RegValSafe -KeyPath "HKCU:\Control Panel\Accessibility\ToggleKeys" -ValName "Flags" -Value "58" -Type "String"  # noqa: 26
-                Set-RegValSafe -KeyPath "HKCU:\Control Panel\Accessibility\Keyboard Response" -ValName "Flags" -Value "122" -Type "String"  # noqa: 26
-            }
-        } else {
-            Write-Unchanged "ui_debloat.disable_sticky_keys_popup" "Disabled (No Popups)"
+    if (-not $isCurrentlyDisabled) {
+        $displayOld = if ($skFlags) { "Enabled (Flags=$skFlags)" } else { "Enabled (Default)" }
+        Register-PlannedChange -Category "ui_debloat" -SettingName "disable_sticky_keys_popup" -CurrentValue $displayOld -DesiredValue "Disabled (No Popups)" -AffectsExplorer $false -Action {
+            Set-RegValSafe -KeyPath "HKCU:\Control Panel\Accessibility\StickyKeys" -ValName "Flags" -Value "506" -Type "String"  # noqa: 26
+            Set-RegValSafe -KeyPath "HKCU:\Control Panel\Accessibility\ToggleKeys" -ValName "Flags" -Value "58" -Type "String"  # noqa: 26
+            Set-RegValSafe -KeyPath "HKCU:\Control Panel\Accessibility\Keyboard Response" -ValName "Flags" -Value "122" -Type "String"  # noqa: 26
         }
     } else {
-        if ($isCurrentlyDisabled) {
-            Register-PlannedChange -Category "ui_debloat" -SettingName "disable_sticky_keys_popup" -CurrentValue "Disabled" -DesiredValue "Enabled (Default)" -AffectsExplorer $false -Action {
-                Set-RegValSafe -KeyPath "HKCU:\Control Panel\Accessibility\StickyKeys" -ValName "Flags" -Value "510" -Type "String"  # noqa: 26
-                Set-RegValSafe -KeyPath "HKCU:\Control Panel\Accessibility\ToggleKeys" -ValName "Flags" -Value "62" -Type "String"  # noqa: 26
-                Set-RegValSafe -KeyPath "HKCU:\Control Panel\Accessibility\Keyboard Response" -ValName "Flags" -Value "126" -Type "String"  # noqa: 26
-            }
-        } else {
-            Write-Unchanged "ui_debloat.disable_sticky_keys_popup" "Enabled (Default)"
-        }
+        Write-Unchanged "ui_debloat.disable_sticky_keys_popup" "Disabled (No Popups)"
     }
 }
 
@@ -2772,14 +3053,12 @@ if ($config['developer']['defender_dev_exclusions']) {
     }
 }
 
-if ($null -ne $config['developer']['enable_developer_mode']) {
-    $devVal = if ($config['developer']['enable_developer_mode']) { 1 } else { 0 }
-    Check-RegChange -Category "developer" -SettingName "enable_developer_mode" -RegPath "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" -ValName "AllowDevelopmentWithoutDevLicense" -DesiredValue $devVal  # noqa: 26
+if ($config['developer']['enable_developer_mode']) {
+    Check-RegChange -Category "developer" -SettingName "enable_developer_mode" -RegPath "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" -ValName "AllowDevelopmentWithoutDevLicense" -DesiredValue 1  # noqa: 26
 }
 
-if ($null -ne $config['developer']['enable_long_paths']) {
-    $longVal = if ($config['developer']['enable_long_paths']) { 1 } else { 0 }
-    Check-RegChange -Category "developer" -SettingName "enable_long_paths" -RegPath "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -ValName "LongPathsEnabled" -DesiredValue $longVal  # noqa: 26
+if ($config['developer']['enable_long_paths']) {
+    Check-RegChange -Category "developer" -SettingName "enable_long_paths" -RegPath "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -ValName "LongPathsEnabled" -DesiredValue 1  # noqa: 26
 }
 
 if ($config['developer']['configure_git_autocrlf']) {
@@ -2885,27 +3164,17 @@ if (Get-Module -ListAvailable -Name PSReadLine) {
 }
 
 # GNU/Linux Commands in Terminal (Git for Windows usr\bin + PowerShell alias resolution)
-if ($null -ne $config['developer']['enable_unix_commands']) {
+if ($config['developer']['enable_unix_commands']) {
     $isUnixConfigured = Get-UnixCommandsConfigured
-    if ($config['developer']['enable_unix_commands']) {
-        if (-not $isUnixConfigured) {
-            $existingGitUsrBin = Find-GitUsrBinPath
-            $curDisp = if ([string]::IsNullOrWhiteSpace($existingGitUsrBin)) { "Git GNU tools not installed" } else { "false" }
-            $desDisp = if ([string]::IsNullOrWhiteSpace($existingGitUsrBin)) { "Install Git & enable Unix commands" } else { "true" }
-            Register-PlannedChange -Category "developer" -SettingName "enable_unix_commands" -CurrentValue $curDisp -DesiredValue $desDisp -AffectsExplorer $false -Action {
-                Set-UnixCommands -Enable $true
-            }
-        } else {
-            Write-Unchanged "developer.enable_unix_commands" "true"
+    if (-not $isUnixConfigured) {
+        $existingGitUsrBin = Find-GitUsrBinPath
+        $curDisp = if ([string]::IsNullOrWhiteSpace($existingGitUsrBin)) { "Git GNU tools not installed" } else { "false" }
+        $desDisp = if ([string]::IsNullOrWhiteSpace($existingGitUsrBin)) { "Install Git & enable Unix commands" } else { "true" }
+        Register-PlannedChange -Category "developer" -SettingName "enable_unix_commands" -CurrentValue $curDisp -DesiredValue $desDisp -AffectsExplorer $false -Action {
+            Set-UnixCommands -Enable $true
         }
     } else {
-        if ($isUnixConfigured) {
-            Register-PlannedChange -Category "developer" -SettingName "enable_unix_commands" -CurrentValue "true" -DesiredValue "false" -AffectsExplorer $false -Action {
-                Set-UnixCommands -Enable $false
-            }
-        } else {
-            Write-Unchanged "developer.enable_unix_commands" "false"
-        }
+        Write-Unchanged "developer.enable_unix_commands" "true"
     }
 }
 
@@ -2936,24 +3205,14 @@ if ($config['developer']['enable_terminal_duplicate_tab']) {
 }
 
 # Terminal & PowerShell Tab Title CWD (e.g. ...s/sane-windows)
-if ($null -ne $config['developer']['show_cwd_in_tab_title']) {
+if ($config['developer']['show_cwd_in_tab_title']) {
     $isTabTitleConfigured = Get-TerminalTabTitleConfigured
-    if ($config['developer']['show_cwd_in_tab_title']) {
-        if (-not $isTabTitleConfigured) {
-            Register-PlannedChange -Category "developer" -SettingName "show_cwd_in_tab_title" -CurrentValue "false" -DesiredValue "true" -AffectsExplorer $false -Action {
-                Set-TerminalTabTitleCwd -Enable $true
-            }
-        } else {
-            Write-Unchanged "developer.show_cwd_in_tab_title" "true"
+    if (-not $isTabTitleConfigured) {
+        Register-PlannedChange -Category "developer" -SettingName "show_cwd_in_tab_title" -CurrentValue "false" -DesiredValue "true" -AffectsExplorer $false -Action {
+            Set-TerminalTabTitleCwd -Enable $true
         }
     } else {
-        if ($isTabTitleConfigured) {
-            Register-PlannedChange -Category "developer" -SettingName "show_cwd_in_tab_title" -CurrentValue "true" -DesiredValue "false" -AffectsExplorer $false -Action {
-                Set-TerminalTabTitleCwd -Enable $false
-            }
-        } else {
-            Write-Unchanged "developer.show_cwd_in_tab_title" "false"
-        }
+        Write-Unchanged "developer.show_cwd_in_tab_title" "true"
     }
 }
 
@@ -2970,29 +3229,17 @@ if ($config['developer']['exclude_dev_folders_from_search']) {
             Write-Unchanged "developer.exclude_dev_folders_from_search" "Dev folders excluded"
         }
     }
-} else {
-    Write-Unchanged "developer.exclude_dev_folders_from_search" "Skip exclusion"
 }
 
 # Terminal Copy/Paste (Require Ctrl+Shift+C and Ctrl+Shift+V)
-if ($null -ne $config['developer']['require_ctrl_shift_copy_paste']) {
+if ($config['developer']['require_ctrl_shift_copy_paste']) {
     $isWtConfigured = Get-TerminalCopyPasteConfigured
-    if ($config['developer']['require_ctrl_shift_copy_paste']) {
-        if (-not $isWtConfigured) {
-            Register-PlannedChange -Category "developer" -SettingName "terminal_ctrl_shift_copy_paste" -CurrentValue "Default (Ctrl+C/V)" -DesiredValue "Require Ctrl+Shift+C/V" -AffectsExplorer $false -Action {
-                Set-TerminalCopyPasteKeybindings -Enable $true
-            }
-        } else {
-            Write-Unchanged "developer.terminal_ctrl_shift_copy_paste" "Require Ctrl+Shift+C/V"
+    if (-not $isWtConfigured) {
+        Register-PlannedChange -Category "developer" -SettingName "terminal_ctrl_shift_copy_paste" -CurrentValue "Default (Ctrl+C/V)" -DesiredValue "Require Ctrl+Shift+C/V" -AffectsExplorer $false -Action {
+            Set-TerminalCopyPasteKeybindings -Enable $true
         }
     } else {
-        if ($isWtConfigured) {
-            Register-PlannedChange -Category "developer" -SettingName "terminal_ctrl_shift_copy_paste" -CurrentValue "Require Ctrl+Shift+C/V" -DesiredValue "Default (Ctrl+C/V)" -AffectsExplorer $false -Action {
-                Set-TerminalCopyPasteKeybindings -Enable $false
-            }
-        } else {
-            Write-Unchanged "developer.terminal_ctrl_shift_copy_paste" "Default (Ctrl+C/V)"
-        }
+        Write-Unchanged "developer.terminal_ctrl_shift_copy_paste" "Require Ctrl+Shift+C/V"
     }
 }
 
@@ -3000,14 +3247,12 @@ if ($null -ne $config['developer']['require_ctrl_shift_copy_paste']) {
 Write-Step "Inspecting Windows Update Control Settings..."
 
 if ($config['windows_update']) {
-    if ($null -ne $config['windows_update']['no_auto_restart_logged_on']) {
-        $rebootVal = if ($config['windows_update']['no_auto_restart_logged_on']) { 1 } else { 0 }
-        Check-RegChange -Category "windows_update" -SettingName "no_auto_restart_logged_on" -RegPath "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU" -ValName "NoAutoRebootWithLoggedOnUsers" -DesiredValue $rebootVal  # noqa: 26
+    if ($config['windows_update']['no_auto_restart_logged_on']) {
+        Check-RegChange -Category "windows_update" -SettingName "no_auto_restart_logged_on" -RegPath "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU" -ValName "NoAutoRebootWithLoggedOnUsers" -DesiredValue 1  # noqa: 26
     }
 
-    if ($null -ne $config['windows_update']['exclude_drivers']) {
-        $driverVal = if ($config['windows_update']['exclude_drivers']) { 1 } else { 0 }
-        Check-RegChange -Category "windows_update" -SettingName "exclude_drivers" -RegPath "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate" -ValName "ExcludeWUDriversInQualityUpdate" -DesiredValue $driverVal  # noqa: 26
+    if ($config['windows_update']['exclude_drivers']) {
+        Check-RegChange -Category "windows_update" -SettingName "exclude_drivers" -RegPath "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate" -ValName "ExcludeWUDriversInQualityUpdate" -DesiredValue 1  # noqa: 26
     }
 }
 
@@ -3141,6 +3386,9 @@ Write-Host "`n[+] Applying changes..." -ForegroundColor Cyan
 
 # Take safety snapshot before applying
 $initialState = Get-CurrentSystemState
+if ($config['developer'] -and $config['developer']['defender_dev_exclusions']) {
+    $initialState.defenderTargetExclusions = @($config['developer']['defender_dev_exclusions'])
+}
 $snapshotFile = Save-Snapshot -State $initialState
 Write-Success "Saved pre-change snapshot to: $snapshotFile"
 

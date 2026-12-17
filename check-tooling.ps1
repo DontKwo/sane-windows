@@ -10,7 +10,9 @@ Diagnoses, installs, and updates developer CLIs and versions.
 param(
     [switch]$Install,
     [switch]$Update,
-    [string[]]$Tool = @()
+    [string[]]$Tool = @(),
+    [switch]$ExportJson,
+    [string]$ExportPath = ""
 )
 
 $allTools = @(
@@ -103,7 +105,7 @@ $toolDefinitions = @{
         ScoopApp     = "uv"
         ChocoPackage = "uv"
         SelfUpdate   = { uv self update }
-        InstallCmd   = "powershell -ExecutionPolicy ByPass -c `"irm https://astral.sh/uv/install.ps1 | iex`""  # noqa: 26
+        ManualUrl    = "https://docs.astral.sh/uv/getting-started/installation/"  # noqa: 26
     }
     "python" = @{
         WingetId     = "Python.Python.3.12"
@@ -206,6 +208,11 @@ function Install-SingleTool {
         return
     }
 
+    if ($def.ContainsKey("ManualUrl")) {
+        Write-Warning "No supported package manager found (winget, scoop, choco). Install $ToolName manually from: $($def.ManualUrl)"
+        return
+    }
+
     Write-Warning "No supported package manager found (winget, scoop, choco) to install $ToolName."
 }
 
@@ -289,7 +296,7 @@ $results = foreach ($toolName in $allTools) {
         $status = "Installed"
         try {
             # Execute and extract first line of version
-            $output = & $toolName --version 2>&1 | Out-String
+            $output = (& $toolName --version 2>&1 | Out-String).Replace("`0", "")
             $version = ($output.Trim() -split '\r?\n')[0].Trim()
         } catch {
             $version = "Unknown"
@@ -306,5 +313,14 @@ $results = foreach ($toolName in $allTools) {
     }
 }
 
-# Output results in aligned table
-$results | Format-Table -AutoSize
+# Output structured JSON or aligned human-readable table
+if ($ExportJson) {
+    $payloadJson = ([PSCustomObject]@{ Tools = @($results) } | ConvertTo-Json -Depth 4)
+    if (-not [string]::IsNullOrWhiteSpace($ExportPath)) {
+        [System.IO.File]::WriteAllText($ExportPath, $payloadJson, (New-Object System.Text.UTF8Encoding($false)))
+    } else {
+        Write-Output $payloadJson
+    }
+} else {
+    $results | Format-Table -AutoSize
+}

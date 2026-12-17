@@ -295,3 +295,86 @@ Describe "Unix/Linux Commands in Terminal (enable_unix_commands)" {
         }
     }
 }
+
+Describe "Snapshot revert and GUID power scheme checks" {
+    BeforeAll {
+        $script:changedList = [System.Collections.ArrayList]@()
+        $code = Get-Content -Path "$PSScriptRoot/setup.ps1" -Raw
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($code, [ref]$null, [ref]$null)
+        foreach ($fnName in @('Write-Warn', 'Write-Changed', 'Get-ManualUndoSettings', 'Get-ListedPowerSchemeGuids', 'Test-UltimatePerformanceSchemeGuid', 'Test-UltimatePerformanceUnlocked', 'Restore-ScheduledTaskSnapshot', 'Restore-DefenderExclusionsSnapshot', 'Restore-AdapterDnsSnapshot', 'Restore-DevShortcutsSnapshot')) {
+            $func = $ast.Find({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq $fnName }, $true)
+            if ($func) {
+                Invoke-Expression $func.Extent.Text
+            } else {
+                throw "Could not extract $fnName from setup.ps1"
+            }
+        }
+    }
+
+    It "Leaves only remove_bloatware_apps in Get-ManualUndoSettings" {
+        @(Get-ManualUndoSettings) | Should -Be @('ui_debloat.remove_bloatware_apps')
+    }
+
+    It "Detects Ultimate Performance by GUID in powercfg /list output regardless of Windows display language" {
+        $germanOutput = @(
+            'Bestehende Energieschemas (* Aktiv)',
+            '-----------------------------------',
+            'GUID des Energieschemas: 381b4222-f694-41f0-9685-ff5bb260df2e  (Ausbalanciert) *',
+            'GUID des Energieschemas: e9a42b02-d5df-448d-aa00-03f14749eb61  (Ultimative Leistung)'
+        )
+        Test-UltimatePerformanceUnlocked -PowerCfgLines $germanOutput | Should -Be $true
+        Test-UltimatePerformanceUnlocked -PowerCfgLines @('Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced) *') -SchemesRegRoot 'HKLM:\NoSuchKey' | Should -Be $false  # noqa: 26
+    }
+
+    It "Re-enables only scheduled tasks that were not disabled in snapshot" {
+        $script:enabledTasks = [System.Collections.ArrayList]@()
+        $snapTasks = @(
+            [PSCustomObject]@{ Path = '\Microsoft\Windows\Application Experience\'; Name = 'ProgramDataUpdater'; State = 'Ready' },
+            [PSCustomObject]@{ Path = '\Microsoft\Windows\DiskDiagnostic\'; Name = 'OtherTask'; State = 'Disabled' }
+        )
+        $res = Restore-ScheduledTaskSnapshot -ScheduledTasks $snapTasks -IsAdmin $true -GetStateFn { param($p, $n) return 'Disabled' } -EnableTaskFn { param($p, $n) $null = $script:enabledTasks.Add($n) }
+        $res.reverted | Should -Be 1
+        @($script:enabledTasks) | Should -Be @('ProgramDataUpdater')
+    }
+
+    It "Removes only Defender exclusions added after the snapshot" {
+        $script:removedDef = [System.Collections.ArrayList]@()
+        $res = Restore-DefenderExclusionsSnapshot -OriginalExclusions @('existing.exe') -TargetExclusions @('git.exe', 'uv.exe') -CurrentExclusions @('existing.exe', 'git.exe', 'usertool.exe') -IsAdmin $true -RemoveFn { param($p) $null = $script:removedDef.Add($p) }
+        $res.reverted | Should -Be 1
+        @($script:removedDef) | Should -Be @('git.exe')
+    }
+
+    It "Restores DHCP or static DNS servers per adapter from snapshot" {
+        $script:dnsOps = [System.Collections.ArrayList]@()
+        $saved = @(
+            [PSCustomObject]@{ alias = 'Ethernet'; guid = '{1}'; dhcpV4 = $true; dhcpV6 = $true; ipv4Servers = @('198.51.100.1'); ipv6Servers = @() },
+            [PSCustomObject]@{ alias = 'Wi-Fi'; guid = '{2}'; dhcpV4 = $false; dhcpV6 = $true; ipv4Servers = @('9.9.9.9'); ipv6Servers = @() }
+        )
+        $curr = @(
+            [PSCustomObject]@{ alias = 'Ethernet'; guid = '{1}'; dhcpV4 = $false; dhcpV6 = $false; ipv4Servers = @('1.1.1.1'); ipv6Servers = @() },
+            [PSCustomObject]@{ alias = 'Wi-Fi'; guid = '{2}'; dhcpV4 = $false; dhcpV6 = $false; ipv4Servers = @('1.1.1.1'); ipv6Servers = @() }
+        )
+        $res = Restore-AdapterDnsSnapshot -SavedAdapters $saved -CurrentAdapters $curr -IsAdmin $true -ResetFn { param($a) $null = $script:dnsOps.Add("reset:$a") } -SetServersFn { param($a, $s) $null = $script:dnsOps.Add("set:${a}:" + ($s -join ',')) }
+        $res.reverted | Should -Be 2
+        @($script:dnsOps) | Should -Contain 'reset:Ethernet'
+        @($script:dnsOps) | Should -Contain 'set:Wi-Fi:9.9.9.9'
+    }
+
+    It "Strips only the Sane Windows developer shortcuts block from PowerShell profiles while keeping user code" {
+        $tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("sane_win_devprof_" + [guid]::NewGuid().ToString("N"))
+        $null = New-Item -ItemType Directory -Path $tmpDir -Force
+        try {
+            $profPath = Join-Path $tmpDir "Microsoft.PowerShell_profile.ps1"
+            $content = "# User config`r`nSet-Alias mycmd Get-Date`r`n# >>> Sane Windows Developer Ergonomics >>>`r`nSet-Alias -Name which -Value Get-Command -Scope Global`r`n# <<< Sane Windows Developer Ergonomics <<<`r`n"
+            [System.IO.File]::WriteAllText($profPath, $content, [System.Text.Encoding]::UTF8)
+            $saved = [PSCustomObject]@{ $profPath = $false }
+            $cnt = Restore-DevShortcutsSnapshot -SavedStates $saved -ProfilePaths @($profPath)
+            $cnt | Should -Be 1
+            $after = Get-Content -LiteralPath $profPath -Raw
+            $after | Should -Match 'Set-Alias mycmd Get-Date'
+            $after | Should -Not -Match 'Sane Windows Developer Ergonomics'
+        } finally {
+            Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
