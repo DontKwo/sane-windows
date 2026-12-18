@@ -1,10 +1,12 @@
-# Windows Installation Guide
+# Installation Guide
 
-Install and run Sane Windows without manually cloning scripts or running PowerShell commands.
+Run Sane Windows natively on Windows 10/11 or manage `config.yaml` tweak profiles from Linux, macOS, Android, or Chrome/Edge via the cross-platform companion app.
 
 ---
 
-## Windows
+## Platform Installation Instructions
+
+### Windows
 
 1. Download `SaneWindows-Windows.exe` from [Latest Releases](https://github.com/DontKwo/sane-windows/releases/latest).
 2. Double-click `SaneWindows-Windows.exe` to open the desktop window. No other file is needed.
@@ -15,7 +17,19 @@ Install and run Sane Windows without manually cloning scripts or running PowerSh
 
 The app keeps its scripts, your `config.yaml` and snapshots in `%LOCALAPPDATA%\SaneWindows\workspace`. Deleting that folder resets the app.
 
-> Note: Sane Windows targets Windows 10 and Windows 11 exclusively (`Win32NT`). macOS and Linux are not supported.
+### macOS
+
+1. Open the [Sane Windows Live Web Companion](https://dontkwo.github.io/sane-windows/) directly in Safari, Chrome, or Edge to customize tweaks and export `config.yaml` for Windows machines.
+
+### Linux
+
+1. Download **`SaneWindows-Linux.tar.gz`** from [Latest Releases](https://github.com/DontKwo/sane-windows/releases/latest).
+2. Extract (`tar -xzf SaneWindows-Linux.tar.gz && chmod +x SaneWindows-Linux`) and run `./SaneWindows-Linux` to launch the local Profile Companion Studio for editing and validating `config.yaml` files.
+
+### Android & Web
+
+- **Live Web App**: Open [Sane Windows Live Web Companion](https://dontkwo.github.io/sane-windows/) in any browser.
+- **Android APK**: Review the [Android APK Installation Guide](APK_INSTALLATION.md) for installing `SaneWindows-Android.apk`.
 
 ---
 
@@ -40,6 +54,7 @@ Run `Get-FileHash .\SaneWindows-Windows.exe -Algorithm SHA256` in PowerShell and
 ## Related Documentation
 
 - [Project Overview](../README.md)
+- [Android APK Installation Guide](APK_INSTALLATION.md)
 - [User Guide](USER_GUIDE.md)
 - [Customization Reference](CUSTOMIZATION.md)
 - [Frequently Asked Questions](FAQ.md)
