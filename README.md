@@ -10,7 +10,7 @@
   <a href="https://github.com/DontKwo/sane-windows/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/DontKwo/sane-windows?style=flat-square"></a>
   <a href="https://github.com/DontKwo/sane-windows/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/DontKwo/sane-windows/ci.yml?branch=main&style=flat-square"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/DontKwo/sane-windows?style=flat-square"></a>
-  <img alt="Platforms" src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20Android%20%7C%20Web-informational?style=flat-square">
+  <img alt="Platforms" src="https://img.shields.io/badge/platforms-Windows-informational?style=flat-square">
   <a href="https://github.com/DontKwo/sane-windows/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/DontKwo/sane-windows/total?style=flat-square"></a>
 </p>
 
@@ -22,10 +22,7 @@ Sane Windows switches on a reviewed list of Windows 10 and 11 tweaks from one wi
 
 | Platform | Download | How to Install |
 | :--- | :--- | :--- |
-| **Windows** | [SaneWindows-Windows.exe](https://github.com/DontKwo/sane-windows/releases/latest/download/SaneWindows-Windows.exe) | [Desktop Install Steps](docs/INSTALLATION.md#windows) |
-| **Linux** | [Companion Archive (.tar.gz)][dl-lin] | [Companion Binary Steps](docs/INSTALLATION.md#linux) |
-| **Android** | [Android Package (.apk)][dl-apk] | [Mobile APK Guide](docs/APK_INSTALLATION.md) |
-| **Web** | [Live Web Studio][dl-web] | Customize & export `config.yaml` online |
+| **Windows 10 / 11** | [SaneWindows-Windows.exe](https://github.com/DontKwo/sane-windows/releases/latest/download/SaneWindows-Windows.exe) | [Windows Install Steps](docs/INSTALLATION.md#windows) |
 
 ---
 
@@ -112,7 +109,3 @@ Checked against each project's own pages on 2026-12-03. "Not checked" means not 
 - **Official `main` Releases Only**: Download only from [DontKwo/sane-windows](https://github.com/DontKwo/sane-windows/releases/latest). Do not run builds from forks unless you have read their source.
 - **Windows Security Warnings**: The file is not code signed, so SmartScreen will warn about it. See the [Installation Guide](docs/INSTALLATION.md#windows).
 - **AS-IS Disclaimer**: Provided "AS IS" under the [MIT License](LICENSE) with no warranty. Preview changes before applying and keep backups.
-
-[dl-lin]: https://github.com/DontKwo/sane-windows/releases/latest/download/SaneWindows-Linux.tar.gz
-[dl-apk]: https://github.com/DontKwo/sane-windows/releases/latest/download/SaneWindows-Android.apk
-[dl-web]: https://dontkwo.github.io/sane-windows/

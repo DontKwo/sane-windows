@@ -69,9 +69,6 @@
   async function apiGet(url) {
     setPending(1);
     try {
-      if (window.SaneWindowsOffline && window.SaneWindowsOffline.isStaticDeployment()) {
-        return await window.SaneWindowsOffline.handleGet(url);
-      }
       const resp = await fetch(url, { cache: "no-store", headers: { "X-SaneWindows-Token": apiToken } });
       if (!resp.ok) throw new Error("Request to " + url + " failed with status " + resp.status);
       return await resp.json();
@@ -83,9 +80,6 @@
   async function apiPost(url, payload) {
     setPending(1);
     try {
-      if (window.SaneWindowsOffline && window.SaneWindowsOffline.isStaticDeployment()) {
-        return await window.SaneWindowsOffline.handlePost(url, payload);
-      }
       const resp = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-SaneWindows-Token": apiToken },
@@ -714,8 +708,20 @@
       exportBtn.className = "btn-secondary";
       exportBtn.textContent = "Export config.yaml";
       exportBtn.addEventListener("click", function () {
-        if (!window.SaneWindowsOffline) return;
-        const yamlText = window.SaneWindowsOffline.exportYaml(state.sections);
+        const lines = [];
+        (state.sections || []).forEach(function (sec) {
+          lines.push(sec.name + ":");
+          (sec.settings || []).forEach(function (s) {
+            lines.push("  " + s.key + ": " + (s.enabled ? "true" : "false"));
+          });
+          (sec.lists || []).forEach(function (l) {
+            lines.push("  " + l.key + ":");
+            (l.items || []).forEach(function (it) {
+              lines.push("    - " + JSON.stringify(String(it)));
+            });
+          });
+        });
+        const yamlText = lines.join("\n") + "\n";
         const blob = new Blob([yamlText], { type: "text/yaml;charset=utf-8" });
         const blobUrl = URL.createObjectURL(blob);
         const dl = document.createElement("a");

@@ -1,3 +1,6 @@
+[project]
+single_os = "windows"
+
 [linter]
 profile = "strict"
 level = "strict"
