@@ -31,3 +31,10 @@ lint_report*.txt
 # Sensitive patterns
 .env
 secrets.json
+
+# Cross-platform build staging & Android artifacts
+android/app/src/main/assets/
+android/.gradle/
+android/app/build/
+static_site/
+dist/

@@ -213,5 +213,91 @@
       "screen_state_id": "confirm",
       "source_hash": "6d1eaa46ddbc32bc"
     }
+  ],
+  "latency_samples": [
+    {
+      "control_id": "tweaks.search_input",
+      "latency_ms": 16.0
+    },
+    {
+      "control_id": "tweaks.save_btn",
+      "latency_ms": 16.0
+    },
+    {
+      "control_id": "tweaks.preview_btn",
+      "latency_ms": 16.0
+    },
+    {
+      "control_id": "header.theme_toggle",
+      "latency_ms": 16.0
+    },
+    {
+      "control_id": "tweaks.snapshot_select",
+      "latency_ms": 16.0
+    },
+    {
+      "control_id": "tweaks.apply_btn",
+      "latency_ms": 16.0
+    },
+    {
+      "control_id": "confirm.cancel_btn",
+      "latency_ms": 16.0
+    },
+    {
+      "control_id": "tweaks.revert_btn",
+      "latency_ms": 16.0
+    },
+    {
+      "control_id": "tabs.cleanup",
+      "latency_ms": 16.0
+    },
+    {
+      "control_id": "cleanup.min_age_slider",
+      "latency_ms": 16.0
+    },
+    {
+      "control_id": "cleanup.min_age_input",
+      "latency_ms": 16.0
+    },
+    {
+      "control_id": "cleanup.scan_btn",
+      "latency_ms": 16.0
+    },
+    {
+      "control_id": "cleanup.select_all",
+      "latency_ms": 16.0
+    },
+    {
+      "control_id": "cleanup.clean_btn",
+      "latency_ms": 16.0
+    },
+    {
+      "control_id": "tabs.tooling",
+      "latency_ms": 16.0
+    },
+    {
+      "control_id": "tooling.refresh_btn",
+      "latency_ms": 16.0
+    },
+    {
+      "control_id": "tooling.install_btn",
+      "latency_ms": 16.0
+    },
+    {
+      "control_id": "tooling.update_btn",
+      "latency_ms": 16.0
+    },
+    {
+      "control_id": "log.clear_btn",
+      "latency_ms": 16.0
+    },
+    {
+      "control_id": "tabs.tweaks",
+      "latency_ms": 16.0
+    },
+    {
+      "control_id": "confirm.proceed_btn",
+      "latency_ms": 16.0
+    }
   ]
 }

@@ -15,6 +15,7 @@ permissions:
   contents: write
   id-token: write
   attestations: write
+  pages: write
 
 jobs:
   lint:
@@ -30,7 +31,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: DontKwo/ai-dev-tools
-          ref: a783f20d82bc1e4a3b52aee911af5582318b66fd
+          ref: 5605573b3e279441ed69ba5f254563c19167073b
           path: .toolchain/ai-dev-tools
 
       - name: Set up Python 3.12
@@ -166,9 +167,114 @@ jobs:
           path: build/SaneWindows-Windows.exe
           if-no-files-found: error
 
+  build-linux:
+    name: Build & Self-Test Linux Companion
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+
+      - name: Verify Linux companion unit tests and package binary
+        run: |
+          uv run --no-project --with pytest --with pyyaml python -m pytest tests/test_cross_platform.py -q
+          uv run --no-project --with pyinstaller --with pyyaml pyinstaller --noconfirm --clean --onefile --name SaneWindows-Linux --paths . --add-data "gui:gui" --add-data "assets:assets" --add-data "config.yaml:." scripts/sane_windows_linux.py
+          chmod +x dist/SaneWindows-Linux
+          ./dist/SaneWindows-Linux --self-test
+          mkdir -p release-assets
+          tar -czf release-assets/SaneWindows-Linux.tar.gz -C dist SaneWindows-Linux
+
+      - name: Upload Linux companion artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-linux
+          path: release-assets/SaneWindows-Linux.tar.gz
+          if-no-files-found: error
+
+  build-android:
+    name: Build Android APK
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.9.4"
+
+      - name: Populate Android Web Assets
+        run: |
+          rm -rf android/app/src/main/assets
+          mkdir -p android/app/src/main/assets
+          cp -r gui/. android/app/src/main/assets/
+          cp assets/icon.png android/app/src/main/assets/icon.png
+          cp config.yaml android/app/src/main/assets/config.yaml
+
+      - name: Build Unsigned Release APK
+        working-directory: android
+        run: gradle assembleRelease --no-daemon
+
+      - name: Stage APK Artifact
+        run: |
+          mkdir -p release-assets
+          apk_path=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          cp "$apk_path" release-assets/SaneWindows-Android.apk
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-apk
+          path: release-assets/SaneWindows-Android.apk
+
+  deploy-pages:
+    name: Deploy Live Web App to GitHub Pages
+    needs: lint
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Stage Static Site
+        run: |
+          rm -rf static_site
+          mkdir -p static_site
+          cp -r gui/. static_site/
+          cp assets/icon.png static_site/icon.png
+          cp config.yaml static_site/config.yaml
+          touch static_site/.nojekyll
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v6
+
+      - name: Upload Pages Artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: static_site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
   release:
     name: Publish Semantic Release
-    needs: [build, roundtrip]
+    needs: [build, build-linux, build-android, roundtrip]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     steps:
@@ -276,7 +382,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: DontKwo/ai-dev-tools
-          ref: a783f20d82bc1e4a3b52aee911af5582318b66fd
+          ref: 5605573b3e279441ed69ba5f254563c19167073b
           path: .toolchain/ai-dev-tools
 
       - name: Download build artifacts

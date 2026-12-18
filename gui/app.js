@@ -51,20 +51,51 @@
     reportFailure("The operation did not complete. See the Execution Log.", event.reason || "Unknown rejection");
   });
 
+  let pendingCount = 0;
+
+  function setPending(delta) {
+    pendingCount = Math.max(0, pendingCount + delta);
+    document.body.dataset.pending = pendingCount > 0 ? "true" : "false";
+  }
+
+  function pulseConfirm(testId) {
+    const btn = byTestId(testId);
+    if (!btn) return;
+    btn.classList.remove("ui-pulse-confirm");
+    void btn.offsetWidth;
+    btn.classList.add("ui-pulse-confirm");
+  }
+
   async function apiGet(url) {
-    const resp = await fetch(url, { cache: "no-store", headers: { "X-SaneWindows-Token": apiToken } });
-    if (!resp.ok) throw new Error("Request to " + url + " failed with status " + resp.status);
-    return resp.json();
+    setPending(1);
+    try {
+      if (window.SaneWindowsOffline && window.SaneWindowsOffline.isStaticDeployment()) {
+        return await window.SaneWindowsOffline.handleGet(url);
+      }
+      const resp = await fetch(url, { cache: "no-store", headers: { "X-SaneWindows-Token": apiToken } });
+      if (!resp.ok) throw new Error("Request to " + url + " failed with status " + resp.status);
+      return await resp.json();
+    } finally {
+      setPending(-1);
+    }
   }
 
   async function apiPost(url, payload) {
-    const resp = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-SaneWindows-Token": apiToken },
-      body: JSON.stringify(payload || {})
-    });
-    if (!resp.ok) throw new Error("Request to " + url + " failed with status " + resp.status);
-    return resp.json();
+    setPending(1);
+    try {
+      if (window.SaneWindowsOffline && window.SaneWindowsOffline.isStaticDeployment()) {
+        return await window.SaneWindowsOffline.handlePost(url, payload);
+      }
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-SaneWindows-Token": apiToken },
+        body: JSON.stringify(payload || {})
+      });
+      if (!resp.ok) throw new Error("Request to " + url + " failed with status " + resp.status);
+      return await resp.json();
+    } finally {
+      setPending(-1);
+    }
   }
 
   function setBusy(isBusy) {
@@ -160,7 +191,7 @@
       shown += visibleItems.length + visibleLists.length;
 
       const card = document.createElement("div");
-      card.className = "card";
+      card.className = "panel-surface";
       const heading = document.createElement("h2");
       heading.textContent = formatLabel(sec.name);
       card.appendChild(heading);
@@ -536,6 +567,10 @@
       listEl.hidden = !details || details.length === 0;
     }
     if (overlay) overlay.hidden = false;
+    const headerEl = document.querySelector(".topbar");
+    const mainEl = document.querySelector("main.content");
+    if (headerEl) headerEl.classList.add("has-focus-dim");
+    if (mainEl) mainEl.classList.add("has-focus-dim");
     const cancelBtn = byTestId("confirm.cancel_btn");
     if (cancelBtn) cancelBtn.focus();
   }
@@ -544,6 +579,10 @@
     state.pendingAction = null;
     const overlay = document.getElementById("confirmOverlay");
     if (overlay) overlay.hidden = true;
+    const headerEl = document.querySelector(".topbar");
+    const mainEl = document.querySelector("main.content");
+    if (headerEl) headerEl.classList.remove("has-focus-dim");
+    if (mainEl) mainEl.classList.remove("has-focus-dim");
     if (state.confirmOpener && typeof state.confirmOpener.focus === "function") {
       state.confirmOpener.focus();
     }
@@ -607,7 +646,14 @@
     } else {
       root.removeAttribute("data-theme");
     }
-    if (toggle) toggle.textContent = theme === "light" ? "Dark Theme" : "Light Theme";
+    if (toggle) {
+      toggle.classList.add("ui-icon-morph");
+      toggle.classList.add("is-morphing");
+      toggle.textContent = theme === "light" ? "Dark Theme" : "Light Theme";
+      window.setTimeout(function () {
+        toggle.classList.remove("is-morphing");
+      }, 90);
+    }
   }
 
   function currentTheme() {
@@ -657,8 +703,30 @@
       runAction("Save failed. config.yaml was not changed.", async function () {
         await saveConfig();
         setStatus("Saved config.yaml.");
+        pulseConfirm("tweaks.save_btn");
       });
     });
+
+    const moreMenu = document.getElementById("moreOptionsMenu");
+    if (moreMenu) {
+      const exportBtn = document.createElement("button");
+      exportBtn.type = "button";
+      exportBtn.className = "btn-secondary";
+      exportBtn.textContent = "Export config.yaml";
+      exportBtn.addEventListener("click", function () {
+        if (!window.SaneWindowsOffline) return;
+        const yamlText = window.SaneWindowsOffline.exportYaml(state.sections);
+        const blob = new Blob([yamlText], { type: "text/yaml;charset=utf-8" });
+        const blobUrl = URL.createObjectURL(blob);
+        const dl = document.createElement("a");
+        dl.href = blobUrl;
+        dl.download = "config.yaml";
+        dl.click();
+        URL.revokeObjectURL(blobUrl);
+        setStatus("Exported config.yaml profile.");
+      });
+      moreMenu.appendChild(exportBtn);
+    }
 
     byTestId("tweaks.preview_btn").addEventListener("click", function () {
       runAction("Preview failed. Nothing was changed.", async function () {
@@ -688,7 +756,7 @@
             setStatus("Saving snapshot and applying changes...");
             const res = await apiPost("/api/setup/apply", {});
             appendLog(res.output || "");
-            setStatus(res.ok ? "Changes applied. Snapshot saved. Sign out or restart Explorer to see shell changes." : "Apply failed. See the Execution Log.", !res.ok);
+            setStatus(res.ok ? "Changes applied and snapshot saved. Sign out or restart Explorer to see shell updates." : "Apply failed. See the Execution Log.", !res.ok);
             await refreshSnapshots();
           });
         });

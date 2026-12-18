@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="sw-token" content="__SW_TOKEN__" />
   <title>Sane Windows</title>
-  <link rel="stylesheet" href="/theme.css" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="./theme.css" />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <img class="brand-icon" src="/icon.png" alt="Sane Windows Icon" width="32" height="32" />
+        <img class="brand-icon" src="./icon.png" alt="Sane Windows Icon" width="32" height="32" />
         <div>
           <h1>Sane Windows</h1>
           <p class="subtitle">System tweaks, cache cleanup, and tooling diagnostics</p>
@@ -25,7 +25,13 @@
         <button type="button" class="tab-btn" role="tab" id="tabs.tooling" aria-selected="false" aria-controls="panelTooling" tabindex="-1" data-testid="tabs.tooling">Tooling Check</button>
       </div>
 
-      <button type="button" class="btn-secondary" id="header.theme_toggle" data-testid="header.theme_toggle">Light Theme</button>
+      <div class="toolbar-actions">
+        <button type="button" class="btn-secondary" id="header.theme_toggle" data-testid="header.theme_toggle">Light Theme</button>
+        <details class="more-options">
+          <summary>More options</summary>
+          <div id="moreOptionsMenu" class="more-options-menu"></div>
+        </details>
+      </div>
     </header>
 
     <div id="adminBanner" class="notice notice-warn" data-testid="header.admin_banner" hidden>
@@ -37,7 +43,7 @@
     </div>
 
     <main class="content">
-      <section id="panelTweaks" class="panel active" role="tabpanel" aria-labelledby="tabs.tweaks">
+      <section id="panelTweaks" class="panel active ui-mask-reveal" role="tabpanel" aria-labelledby="tabs.tweaks">
         <div class="toolbar">
           <input
             id="tweaks.search_input"
@@ -60,7 +66,7 @@
           <button type="button" class="btn-danger" id="tweaks.revert_btn" data-testid="tweaks.revert_btn">Revert Snapshot</button>
         </div>
 
-        <div id="tweaksDiffCard" class="card" hidden>
+        <div id="tweaksDiffCard" class="panel-surface ui-expand-morph" hidden>
           <h2>Planned Changes (nothing applied yet)</h2>
           <div id="tweaksDiffHost" class="table-wrap"></div>
         </div>
@@ -68,7 +74,7 @@
         <div id="tweaksGrid" class="sections-grid"></div>
       </section>
 
-      <section id="panelCleanup" class="panel" role="tabpanel" aria-labelledby="tabs.cleanup" hidden>
+      <section id="panelCleanup" class="panel ui-mask-reveal" role="tabpanel" aria-labelledby="tabs.cleanup" hidden>
         <div class="toolbar">
           <div class="field-inline">
             <label for="cleanup.min_age_input">Preserve recent files (days):</label>
@@ -90,8 +96,8 @@
           </div>
         </div>
 
-        <div id="cleanupSummary" class="card">
-          <div class="card-header">
+        <div id="cleanupSummary" class="panel-surface">
+          <div class="surface-header">
             <h2>Storage Audit</h2>
             <div class="field-inline">
               <label class="select-all-label">
@@ -106,7 +112,7 @@
         </div>
       </section>
 
-      <section id="panelTooling" class="panel" role="tabpanel" aria-labelledby="tabs.tooling" hidden>
+      <section id="panelTooling" class="panel ui-mask-reveal" role="tabpanel" aria-labelledby="tabs.tooling" hidden>
         <div class="toolbar">
           <div class="muted">Diagnose, install, or update git, uv, python, pnpm, npm, cargo, docker, wsl, grep, and nano.</div>
           <div class="toolbar-actions">
@@ -116,14 +122,14 @@
           </div>
         </div>
 
-        <div class="card">
+        <div class="panel-surface">
           <h2>Installed CLIs</h2>
           <div id="toolingTableHost" class="table-wrap"></div>
         </div>
       </section>
 
-      <section class="card output-card">
-        <div class="card-header">
+      <section class="panel-surface output-panel">
+        <div class="surface-header">
           <h2>Execution Log</h2>
           <button type="button" class="btn-secondary" id="log.clear_btn" data-testid="log.clear_btn">Clear</button> <!-- noqa: 67 -->
         </div>
@@ -133,8 +139,8 @@
 
     <footer id="appFooter" class="app-footer muted" data-testid="footer.info"></footer>
 
-    <div id="confirmOverlay" class="modal-overlay" hidden>
-      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div id="confirmOverlay" class="modal-overlay ui-focus-scrim" hidden>
+      <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
         <h2 id="confirmTitle">Confirm Action</h2>
         <p id="confirmMessage" class="muted"></p>
         <ul id="confirmDetails" class="confirm-details" hidden></ul>
@@ -145,6 +151,7 @@
       </div>
     </div>
   </div>
-  <script src="/app.js"></script>
+  <script src="./offline_engine.js"></script>
+  <script src="./app.js"></script>
 </body>
 </html>

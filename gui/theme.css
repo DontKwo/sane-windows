@@ -65,4 +65,14 @@
   --px-340: 340px;
   --px-460: 460px;
   --px-1240: 1240px;
+  --motion-frequent: 90ms;
+  --motion-standard: 180ms;
+  --motion-spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-frequent: 0ms;
+    --motion-standard: 0ms;
+  }
 }
