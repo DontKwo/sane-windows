@@ -64,14 +64,25 @@ function Get-PathSize {
     param(
         [string]$Path
     )
-    # Measures total byte size of existing file or folder.
-    if (-not (Test-Path -Path $Path)) { return 0L }
-    if (-not (Get-Item -Path $Path -Force).PSIsContainer) {
-        return (Get-Item -Path $Path -Force).Length
+    # Measures total byte size using .NET enumeration without PowerShell FileInfo pipeline overhead.
+    if (-not (Test-Path -LiteralPath $Path)) { return 0L }
+    $rootAttr = [System.IO.File]::GetAttributes($Path)
+    if (-not ($rootAttr.HasFlag([System.IO.FileAttributes]::Directory))) {
+        return (New-Object System.IO.FileInfo $Path).Length
     }
     $total = 0L
-    Get-ChildItem -Path $Path -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object {
-        $total += $_.Length
+    $dirs = New-Object System.Collections.Generic.Stack[string]
+    $dirs.Push($Path)
+    while ($dirs.Count -gt 0) {
+        $cur = $dirs.Pop()
+        try {
+            foreach ($filePath in [System.IO.Directory]::EnumerateFiles($cur)) {
+                try { $total += (New-Object System.IO.FileInfo $filePath).Length } catch { Write-Verbose $_.Exception.Message }
+            }
+            foreach ($subDir in [System.IO.Directory]::EnumerateDirectories($cur)) {
+                $dirs.Push($subDir)
+            }
+        } catch { Write-Verbose $_.Exception.Message }
     }
     return $total
 }

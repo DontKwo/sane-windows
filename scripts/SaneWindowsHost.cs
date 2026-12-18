@@ -767,12 +767,108 @@ namespace SaneWindowsHost
             }
         }
 
+        private static readonly string[] OrderedTools = new[]
+        {
+            "git", "uv", "python", "pnpm", "npm", "cargo", "docker", "wsl", "grep", "nano"
+        };
+        private static readonly object ToolCacheLock = new object();
+        private static List<Dictionary<string, object>> _cachedTools;
+        private static long _cachedToolsTicks;
+
+        private static Dictionary<string, string> BuildToolPathIndex()
+        {
+            var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var targets = new HashSet<string>(OrderedTools, StringComparer.OrdinalIgnoreCase);
+            string rawPath = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+            string rawExt = Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD";
+            string[] exts = rawExt.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (string dirRaw in rawPath.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string dir = dirRaw.Trim().Trim('"');
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
+                foreach (string tool in OrderedTools)
+                {
+                    if (found.ContainsKey(tool)) continue;
+                    foreach (string ext in exts)
+                    {
+                        string cand = Path.Combine(dir, tool + ext.Trim().ToLowerInvariant());
+                        if (File.Exists(cand))
+                        {
+                            found[tool] = cand;
+                            break;
+                        }
+                    }
+                }
+                if (found.Count == targets.Count) break;
+            }
+            return found;
+        }
+
+        private static Dictionary<string, object> ProbeSingleToolFast(string toolName, Dictionary<string, string> pathIndex)
+        {
+            string exePath;
+            if (!pathIndex.TryGetValue(toolName, out exePath) || string.IsNullOrEmpty(exePath))
+            {
+                return new Dictionary<string, object>
+                {
+                    { "tool", toolName },
+                    { "status", "Missing" },
+                    { "version", "N/A" }
+                };
+            }
+            string ver = string.Empty;
+            try
+            {
+                if (exePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    FileVersionInfo fvi = FileVersionInfo.GetVersionInfo(exePath);
+                    ver = (fvi.ProductVersion ?? fvi.FileVersion ?? string.Empty).Trim();
+                }
+            }
+            catch
+            {
+                ver = string.Empty;
+            }
+            if (string.IsNullOrEmpty(ver))
+            {
+                ver = "Installed";
+            }
+            return new Dictionary<string, object>
+            {
+                { "tool", toolName },
+                { "status", "Installed" },
+                { "version", ver }
+            };
+        }
+
         private static Dictionary<string, object> RunToolingCommand(JavaScriptSerializer ser, string extraFlags)
         {
+            if (string.IsNullOrWhiteSpace(extraFlags))
+            {
+                lock (ToolCacheLock)
+                {
+                    if (_cachedTools != null && (DateTime.UtcNow.Ticks - _cachedToolsTicks) < TimeSpan.FromSeconds(5).Ticks)
+                    {
+                        return new Dictionary<string, object> { { "ok", true }, { "tools", _cachedTools }, { "output", string.Empty } };
+                    }
+                }
+                var pathIndex = BuildToolPathIndex();
+                var fastRows = new List<Dictionary<string, object>>(OrderedTools.Length);
+                foreach (string t in OrderedTools)
+                {
+                    fastRows.Add(ProbeSingleToolFast(t, pathIndex));
+                }
+                lock (ToolCacheLock)
+                {
+                    _cachedTools = fastRows;
+                    _cachedToolsTicks = DateTime.UtcNow.Ticks;
+                }
+                return new Dictionary<string, object> { { "ok", true }, { "tools", fastRows }, { "output", string.Empty } };
+            }
             string tempJson = Path.Combine(Path.GetTempPath(), "sane_win_tools_" + Guid.NewGuid().ToString("N") + ".json");
             try
             {
-                string args = (string.IsNullOrWhiteSpace(extraFlags) ? "" : extraFlags.Trim() + " ") + "-ExportJson -ExportPath \"" + tempJson + "\"";
+                string args = extraFlags.Trim() + " -ExportJson -ExportPath \"" + tempJson + "\"";
                 var res = RunPowerShell("check-tooling.ps1", args);
                 var rows = new List<Dictionary<string, object>>();
                 if (File.Exists(tempJson))
@@ -796,6 +892,10 @@ namespace SaneWindowsHost
                             });
                         }
                     }
+                }
+                lock (ToolCacheLock)
+                {
+                    _cachedTools = null;
                 }
                 res["tools"] = rows;
                 return res;

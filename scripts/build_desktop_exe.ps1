@@ -29,7 +29,26 @@ New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
 Copy-Item -Path (Join-Path $GuiDir "*") -Destination $StageDir -Recurse -Force
 $IconPng = Join-Path $RootDir "assets\icon.png"
 if (Test-Path $IconPng) {
-    Copy-Item -LiteralPath $IconPng -Destination (Join-Path $StageDir "icon.png") -Force
+    $StageIcon = Join-Path $StageDir "icon.png"
+    Add-Type -AssemblyName System.Drawing
+    $srcImg = [System.Drawing.Image]::FromFile($IconPng)
+    try {
+        $thumb = New-Object System.Drawing.Bitmap(64, 64)
+        try {
+            $g = [System.Drawing.Graphics]::FromImage($thumb)
+            try {
+                $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                $g.DrawImage($srcImg, 0, 0, 64, 64)
+            } finally {
+                $g.Dispose()
+            }
+            $thumb.Save($StageIcon, [System.Drawing.Imaging.ImageFormat]::Png)
+        } finally {
+            $thumb.Dispose()
+        }
+    } finally {
+        $srcImg.Dispose()
+    }
 }
 $PayloadDir = Join-Path $StageDir "payload"
 New-Item -ItemType Directory -Path $PayloadDir -Force | Out-Null

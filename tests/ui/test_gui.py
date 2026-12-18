@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
 import time
+import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -353,3 +355,30 @@ def test_list_editors_support_add_remove_and_defender_warning(browser: Browser, 
     export_btn.click()
     expect(page.locator("#statusBanner")).to_contain_text("Exported config.yaml profile.")
     page.context.close()
+
+
+def test_live_tooling_status_is_native_fast_and_windows_only(base_url: str) -> None:
+    """Verify native C# tooling diagnostics respond under 400ms and non-Windows artifacts are absent."""
+    with urllib.request.urlopen(base_url, timeout=5) as home_resp:
+        html = home_resp.read().decode("utf-8")
+    assert "offline_engine.js" not in html
+    assert not (REPO_DIR / "android").exists()
+    assert not (REPO_DIR / "scripts" / "sane_windows_linux.py").exists()
+
+    token_match = re.search(r'name="sw-token" content="([^"]+)"', html)
+    assert token_match is not None
+    tok = token_match.group(1)
+
+    t0 = time.perf_counter()
+    req = urllib.request.Request(
+        f"{base_url}api/tooling/status",
+        method="POST",
+        headers={"Content-Type": "application/json", "X-SaneWindows-Token": tok},
+        data=b"{}",
+    )
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    assert payload["ok"] is True
+    assert len(payload["tools"]) == 10
+    assert elapsed_ms < 400.0

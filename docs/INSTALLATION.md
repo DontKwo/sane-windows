@@ -1,6 +1,6 @@
 # Installation Guide
 
-Run Sane Windows natively on Windows 10/11 or manage `config.yaml` tweak profiles from Linux, macOS, Android, or Chrome/Edge via the cross-platform companion app.
+Run Sane Windows natively on Windows 10/11 from a single standalone executable.
 
 ---
 
@@ -16,20 +16,6 @@ Run Sane Windows natively on Windows 10/11 or manage `config.yaml` tweak profile
 4. Alternative unblock method: Right-click `SaneWindows-Windows.exe` -> **Properties** -> check **Unblock** near the bottom under Security -> click **Apply** and **OK** -> open the file normally.
 
 The app keeps its scripts, your `config.yaml` and snapshots in `%LOCALAPPDATA%\SaneWindows\workspace`. Deleting that folder resets the app.
-
-### macOS
-
-1. Open the [Sane Windows Live Web Companion](https://dontkwo.github.io/sane-windows/) directly in Safari, Chrome, or Edge to customize tweaks and export `config.yaml` for Windows machines.
-
-### Linux
-
-1. Download **`SaneWindows-Linux.tar.gz`** from [Latest Releases](https://github.com/DontKwo/sane-windows/releases/latest).
-2. Extract (`tar -xzf SaneWindows-Linux.tar.gz && chmod +x SaneWindows-Linux`) and run `./SaneWindows-Linux` to launch the local Profile Companion Studio for editing and validating `config.yaml` files.
-
-### Android & Web
-
-- **Live Web App**: Open [Sane Windows Live Web Companion](https://dontkwo.github.io/sane-windows/) in any browser.
-- **Android APK**: Review the [Android APK Installation Guide](APK_INSTALLATION.md) for installing `SaneWindows-Android.apk`.
 
 ---
 
@@ -54,7 +40,6 @@ Run `Get-FileHash .\SaneWindows-Windows.exe -Algorithm SHA256` in PowerShell and
 ## Related Documentation
 
 - [Project Overview](../README.md)
-- [Android APK Installation Guide](APK_INSTALLATION.md)
 - [User Guide](USER_GUIDE.md)
 - [Customization Reference](CUSTOMIZATION.md)
 - [Frequently Asked Questions](FAQ.md)
