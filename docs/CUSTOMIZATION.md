@@ -4,7 +4,7 @@
 
 ## Configuration Reference (`config.yaml`)
 
-This section maps out the structure of the `config.yaml` file that drives `setup.ps1`.
+This section maps out the structure of the `config.yaml` file used by Sane Windows.
 
 ### 1. Privacy & Anti-Telemetry
 | Key | Effect |

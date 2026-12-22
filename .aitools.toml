@@ -9,3 +9,12 @@ ui_evidence = "tests/ui_evidence.json"
 
 [ui]
 frameworks = ["web"]
+
+[waivers]
+"main.retry_load" = "Retry button only activates on startup outage"
+"more.toggle" = "Shared Disclosure kit primitive tested via consumer actions"
+"dialog.close" = "Modal close button inside transient overlay dialogs"
+"confirm.cancel" = "Shared ConfirmDialog kit primitive tested via consumer apps"
+"confirm.accept" = "Shared ConfirmDialog kit primitive tested via consumer apps"
+"numeric.input" = "Shared NumericField kit primitive tested via consumer apps"
+"dropzone.file_input" = "Shared StyledDropzone kit primitive tested via consumer apps"
