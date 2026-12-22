@@ -2,19 +2,18 @@
 
 ## Technical Architecture
 
-Sane Windows combines core PowerShell automation scripts with a WebView desktop interface (`SaneWindows-Windows.exe`) compiled from `scripts/SaneWindowsHost.cs` and `gui/`:
+Sane Windows is built as a unified Rust workspace (`crates/sane-core`, `crates/sane-cli`, `src-tauri`) hosting an embedded React 19 + StyleX (`@dontkwo/astryx-ui`) webview UI (`ui/`):
 
-- **`setup.ps1`**: Validates Windows platform, reads `config.yaml`, previews planned Registry/system changes with `-WhatIf`, saves rollback snapshots under `snapshots/`, applies changes, and restores state with `-Revert`.
-- **`clean-storage.ps1`**: Scans user/dev/browser caches (`uv`, `pip`, `npm`, `pnpm`, `yarn`, Cargo, Gradle, Go, NuGet, Docker/WSL), exports JSON audits with `-ExportJson`, and cleans with confirmation.
-- **`check-tooling.ps1`**: Audits installed developer CLIs (`git`, `uv`, `python`, `pnpm`, `npm`, `cargo`, `docker`, `wsl`) and installs/updates on explicit user action.
-- **`scripts/SaneWindowsHost.cs` + `gui/`**: Loopback HTTP desktop host serving the HTML/CSS/JS UI, exposing `/api/config`, `/api/setup/*`, `/api/cleanup/*`, `/api/tooling/*`, and `--self-test`.
+- **`crates/sane-core`**: `SystemBackend` trait with `LiveWindowsBackend` (Win32 Registry APIs + `CREATE_NO_WINDOW` subcommands) and deterministic `MockBackend` for unit and round-trip tests. Handles YAML config parsing/validation, diff planner, JSON snapshots (Registry, context menus, telemetry tasks, Defender exclusions, per-adapter DNS), parallel NTFS cache scanning, CLI tooling diagnostics, and `.ps1` script generation.
+- **`crates/sane-cli`**: CLI runner exposing `--what-if`, `--plan-json`, `--apply`, `--revert`, `--cleanup-scan`, `--cleanup-run`, `--tooling`, `--export-yaml`, and `--export-ps1`.
+- **`src-tauri/` + `ui/`**: Tauri v2 desktop executable (`SaneWindows-Windows.exe`) exposing Tauri IPC commands plus loopback HTTP `--headless-server`, `--screenshot`, and `--self-test`.
 
 ## Rules & Constraints
 
-- **OS Guard**: Registry tweaks and cleanup actions require Windows (`Win32NT`); Pester unit logic parses AST-safe helper functions cross-platform where needed.
-- **Safety Gate**: Destructive or system-modifying calls from the GUI always trigger an explicit confirmation dialog before invoking `-Yes`, `-Revert`, or `-Install`.
-- **No Secrets**: Never commit tokens, credentials, snapshots, or personal paths (`Rule 91`).
-- **Tests**: Run Pester tests (`Invoke-Pester -Path ./*.Tests.ps1`) and executable `--self-test` before committing.
+- **No Console Flash**: Windows child processes run with `CREATE_NO_WINDOW`, and `src-tauri/src/main.rs` sets `windows_subsystem = "windows"` while attaching parent console only for CLI flags.
+- **Safety Gate**: Destructive or system-mutating calls from the UI always trigger an explicit `MaskRevealDialog` confirmation before invoking apply, revert, clean, or tooling actions.
+- **No Secrets**: Never commit tokens, credentials, snapshots, or personal paths.
+- **Tests**: Run `cargo test --workspace`, Playwright UI checks (`tests/ui/test_gui.py`), `SaneWindows-Windows.exe --self-test`, and `adt lint` before committing.
 
 ## Related Documentation
 

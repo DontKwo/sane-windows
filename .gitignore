@@ -33,3 +33,8 @@ lint_report*.txt
 secrets.json
 
 dist/
+target/
+node_modules/
+ui/dist/
+.pytest_cache/
+.ruff_cache/

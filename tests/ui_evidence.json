@@ -1,303 +1,484 @@
 {
-  "run_id": "sanewindows-playwright-edge",
+  "run_id": "playwright-1797920040",
+  "app": "SaneWindows",
   "framework": "web",
-  "commit": "HEAD",
+  "commit": "b3f410a74ec506b32f6fbfce4bcd6630a10bd231",
+  "binary": "target\\release\\SaneWindows-Windows.exe",
   "interactions": [
     {
-      "control_id": "tweaks.search_input",
-      "input_kind": "keyboard",
+      "control_id": "main.toggle_theme",
+      "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/ui/test_gui.py::test_search_filters_and_reports_no_match",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
       "sequence_number": 1,
-      "screen_state_id": "tweaks",
-      "source_hash": "285270137f1b7df5"
+      "screen_state_id": "desktop_dark",
+      "source_hash": "7cefeaf1ebcf3bad"
     },
     {
-      "control_id": "tweaks.save_btn",
+      "control_id": "main.toggle_theme",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/ui/test_gui.py::test_preview_renders_plan_with_manual_badge_and_skips",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
       "sequence_number": 2,
-      "screen_state_id": "tweaks",
-      "source_hash": "ea3d322f59e25bff"
+      "screen_state_id": "desktop_light",
+      "source_hash": "7cefeaf1ebcf3bad"
     },
     {
-      "control_id": "tweaks.preview_btn",
+      "control_id": "main.toggle_theme",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/ui/test_gui.py::test_preview_renders_plan_with_manual_badge_and_skips",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
       "sequence_number": 3,
-      "screen_state_id": "tweaks",
-      "source_hash": "58203c9a2a31eafb"
+      "screen_state_id": "wide_dark",
+      "source_hash": "7cefeaf1ebcf3bad"
     },
     {
-      "control_id": "header.theme_toggle",
+      "control_id": "main.toggle_theme",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/ui/test_gui.py::test_theme_follows_os_then_persists_the_toggle",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
       "sequence_number": 4,
-      "screen_state_id": "tweaks",
-      "source_hash": "444cfcabc7195bd9"
+      "screen_state_id": "mobile_light",
+      "source_hash": "7cefeaf1ebcf3bad"
     },
     {
-      "control_id": "tweaks.snapshot_select",
+      "control_id": "more.toggle",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::tweaks::tweaks.snapshot_select",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
       "sequence_number": 5,
       "screen_state_id": "tweaks",
-      "source_hash": "c9377e58cd22259b"
+      "source_hash": "c83363f69dc885bf"
     },
     {
-      "control_id": "tweaks.apply_btn",
+      "control_id": "more.export_ps1",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/ui/test_gui.py::test_apply_previews_first_and_lists_changes_in_the_dialog",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
       "sequence_number": 6,
       "screen_state_id": "tweaks",
-      "source_hash": "91a3b4e6e57c7f88"
+      "source_hash": "b8c56ed5e0b2d78f"
     },
     {
-      "control_id": "confirm.cancel_btn",
+      "control_id": "more.export_yaml",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/ui/test_gui.py::test_confirm_dialog_focus_escape_and_tab_trap",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
       "sequence_number": 7,
-      "screen_state_id": "confirm",
-      "source_hash": "b1cc55fa812b0496"
+      "screen_state_id": "tweaks",
+      "source_hash": "3033fdb45fcd3f0d"
+    },
+    {
+      "control_id": "more.load_developer",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 8,
+      "screen_state_id": "tweaks",
+      "source_hash": "8b827daf5d6186a4"
+    },
+    {
+      "control_id": "more.snapshots",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 9,
+      "screen_state_id": "tweaks",
+      "source_hash": "d9d37d95562c1e0b"
+    },
+    {
+      "control_id": "snapshot.select",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 10,
+      "screen_state_id": "snapshots",
+      "source_hash": "be1478656f3f837e"
+    },
+    {
+      "control_id": "snapshot.restore_point",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 11,
+      "screen_state_id": "snapshots",
+      "source_hash": "1e9e043d66f809d8"
     },
     {
       "control_id": "tweaks.revert_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::tweaks::tweaks.revert_btn",
-      "sequence_number": 8,
-      "screen_state_id": "tweaks",
-      "source_hash": "d4cdfa8bc561b3ef"
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 12,
+      "screen_state_id": "snapshots",
+      "source_hash": "61938bf7fef09ceb"
     },
     {
-      "control_id": "tabs.cleanup",
+      "control_id": "confirm.cancel",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/ui/test_gui.py::test_tabs_expose_aria_state_and_arrow_keys",
-      "sequence_number": 9,
-      "screen_state_id": "cleanup",
-      "source_hash": "4a605cc5de6fd1fe"
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 13,
+      "screen_state_id": "confirm",
+      "source_hash": "549b26a63a87fc79"
     },
     {
-      "control_id": "cleanup.min_age_slider",
+      "control_id": "snapshot.close_btn",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/ui/test_gui.py::test_clean_is_locked_until_a_scan_and_review_targets_start_unchecked",
-      "sequence_number": 10,
-      "screen_state_id": "cleanup",
-      "source_hash": "a8ecc44901a559d0"
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 14,
+      "screen_state_id": "snapshots",
+      "source_hash": "3c1e298747dccce0"
     },
     {
-      "control_id": "cleanup.min_age_input",
+      "control_id": "tweaks.search_input",
       "input_kind": "keyboard",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/ui/test_gui.py::test_clean_is_locked_until_a_scan_and_review_targets_start_unchecked",
-      "sequence_number": 11,
-      "screen_state_id": "cleanup",
-      "source_hash": "68ffb06ac6074ee3"
-    },
-    {
-      "control_id": "cleanup.scan_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/ui/test_gui.py::test_clean_is_locked_until_a_scan_and_review_targets_start_unchecked",
-      "sequence_number": 12,
-      "screen_state_id": "cleanup",
-      "source_hash": "7ee3d62bbae19e38"
-    },
-    {
-      "control_id": "cleanup.select_all",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/ui/test_gui.py::test_clean_is_locked_until_a_scan_and_review_targets_start_unchecked",
-      "sequence_number": 13,
-      "screen_state_id": "cleanup",
-      "source_hash": "636abd0607c56e26"
-    },
-    {
-      "control_id": "cleanup.clean_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/ui/test_gui.py::test_clean_is_locked_until_a_scan_and_review_targets_start_unchecked",
-      "sequence_number": 14,
-      "screen_state_id": "cleanup",
-      "source_hash": "f65c054b9e95656a"
-    },
-    {
-      "control_id": "tabs.tooling",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/ui/test_gui.py::test_tabs_expose_aria_state_and_arrow_keys",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
       "sequence_number": 15,
-      "screen_state_id": "tooling",
-      "source_hash": "da461aae1da4e512"
+      "screen_state_id": "tweaks",
+      "source_hash": "b114a9f1086374ad"
     },
     {
-      "control_id": "tooling.refresh_btn",
+      "control_id": "tweaks.setting_toggle",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/ui/test_gui.py::test_confirm_dialog_focus_escape_and_tab_trap",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
       "sequence_number": 16,
-      "screen_state_id": "tooling",
-      "source_hash": "0a5061faa97109d9"
+      "screen_state_id": "tweaks",
+      "source_hash": "f116957d4bbf2568"
     },
     {
-      "control_id": "tooling.install_btn",
+      "control_id": "tweaks.dns_select",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/ui/test_gui.py::test_confirm_dialog_focus_escape_and_tab_trap",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
       "sequence_number": 17,
-      "screen_state_id": "tooling",
-      "source_hash": "99b05d3b2f003b7c"
+      "screen_state_id": "tweaks",
+      "source_hash": "059110b08dd836f0"
     },
     {
-      "control_id": "tooling.update_btn",
-      "input_kind": "mouse",
+      "control_id": "list_editor.input",
+      "input_kind": "keyboard",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/ui/test_gui.py::test_confirm_dialog_focus_escape_and_tab_trap",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
       "sequence_number": 18,
-      "screen_state_id": "tooling",
-      "source_hash": "12101c149c31e1c9"
+      "screen_state_id": "tweaks",
+      "source_hash": "b2a9581729301cda"
     },
     {
-      "control_id": "log.clear_btn",
+      "control_id": "list_editor.add",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "playwright::log::log.clear_btn",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
       "sequence_number": 19,
-      "screen_state_id": "log",
-      "source_hash": "88ab2f9214c40e87"
+      "screen_state_id": "tweaks",
+      "source_hash": "7c35f4216c490d91"
     },
     {
-      "control_id": "tabs.tweaks",
+      "control_id": "list_editor.remove",
       "input_kind": "mouse",
       "trusted": true,
       "control_state": "enabled",
-      "test_node_id": "tests/ui/test_gui.py::test_tabs_expose_aria_state_and_arrow_keys",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
       "sequence_number": 20,
       "screen_state_id": "tweaks",
-      "source_hash": "14319a9b1c71b187"
-    },
-    {
-      "control_id": "confirm.proceed_btn",
-      "input_kind": "mouse",
-      "trusted": true,
-      "control_state": "enabled",
-      "test_node_id": "tests/ui/test_gui.py::test_confirm_dialog_focus_escape_and_tab_trap",
-      "sequence_number": 21,
-      "screen_state_id": "confirm",
-      "source_hash": "6d1eaa46ddbc32bc"
-    }
-  ],
-  "latency_samples": [
-    {
-      "control_id": "tweaks.search_input",
-      "latency_ms": 16.0
-    },
-    {
-      "control_id": "tweaks.save_btn",
-      "latency_ms": 16.0
+      "source_hash": "56427889a9b6f3bc"
     },
     {
       "control_id": "tweaks.preview_btn",
-      "latency_ms": 16.0
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 21,
+      "screen_state_id": "tweaks",
+      "source_hash": "f6b98b0f2266d974"
     },
     {
-      "control_id": "header.theme_toggle",
-      "latency_ms": 16.0
-    },
-    {
-      "control_id": "tweaks.snapshot_select",
-      "latency_ms": 16.0
+      "control_id": "plan.dismiss_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 22,
+      "screen_state_id": "tweaks",
+      "source_hash": "259e3c3427bea4c8"
     },
     {
       "control_id": "tweaks.apply_btn",
-      "latency_ms": 16.0
-    },
-    {
-      "control_id": "confirm.cancel_btn",
-      "latency_ms": 16.0
-    },
-    {
-      "control_id": "tweaks.revert_btn",
-      "latency_ms": 16.0
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 23,
+      "screen_state_id": "tweaks",
+      "source_hash": "6a080dd2a2281fd6"
     },
     {
       "control_id": "tabs.cleanup",
-      "latency_ms": 16.0
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 24,
+      "screen_state_id": "cleanup",
+      "source_hash": "63dbb3a54ff26e3d"
     },
     {
-      "control_id": "cleanup.min_age_slider",
-      "latency_ms": 16.0
-    },
-    {
-      "control_id": "cleanup.min_age_input",
-      "latency_ms": 16.0
+      "control_id": "cleanup.min_age",
+      "input_kind": "keyboard",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 25,
+      "screen_state_id": "cleanup",
+      "source_hash": "552cc95f8de1a687"
     },
     {
       "control_id": "cleanup.scan_btn",
-      "latency_ms": 16.0
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 26,
+      "screen_state_id": "cleanup",
+      "source_hash": "6883209bd7de9a91"
+    },
+    {
+      "control_id": "cleanup.item.psreadline_history",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 27,
+      "screen_state_id": "cleanup",
+      "source_hash": "16a74de8be7cda01"
     },
     {
       "control_id": "cleanup.select_all",
-      "latency_ms": 16.0
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 28,
+      "screen_state_id": "cleanup",
+      "source_hash": "b56bf9e3ef7f05b8"
     },
     {
       "control_id": "cleanup.clean_btn",
-      "latency_ms": 16.0
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 29,
+      "screen_state_id": "cleanup",
+      "source_hash": "6f5dbce208adce42"
     },
     {
       "control_id": "tabs.tooling",
-      "latency_ms": 16.0
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 30,
+      "screen_state_id": "tooling",
+      "source_hash": "40e8e79218008c7a"
     },
     {
       "control_id": "tooling.refresh_btn",
-      "latency_ms": 16.0
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 31,
+      "screen_state_id": "tooling",
+      "source_hash": "809ae42718ca788f"
     },
     {
       "control_id": "tooling.install_btn",
-      "latency_ms": 16.0
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 32,
+      "screen_state_id": "tooling",
+      "source_hash": "6accd7ba342d72ae"
     },
     {
       "control_id": "tooling.update_btn",
-      "latency_ms": 16.0
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 33,
+      "screen_state_id": "tooling",
+      "source_hash": "5df968ca4db70132"
     },
     {
-      "control_id": "log.clear_btn",
-      "latency_ms": 16.0
+      "control_id": "tooling.item.git",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 34,
+      "screen_state_id": "tooling",
+      "source_hash": "4a9d7c9bae943bd9"
     },
     {
       "control_id": "tabs.tweaks",
-      "latency_ms": 16.0
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 35,
+      "screen_state_id": "tweaks",
+      "source_hash": "bcc0140f5e6dab23"
     },
     {
-      "control_id": "confirm.proceed_btn",
-      "latency_ms": 16.0
+      "control_id": "log.toggle",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 36,
+      "screen_state_id": "tweaks",
+      "source_hash": "c4b3db3fab9fbfd0"
+    },
+    {
+      "control_id": "tweaks.save_btn",
+      "input_kind": "mouse",
+      "trusted": true,
+      "control_state": "enabled",
+      "test_node_id": "tests/ui/test_gui.py::test_ui_viewports_themes_and_interactions",
+      "sequence_number": 37,
+      "screen_state_id": "tweaks",
+      "source_hash": "a1a63fc24f90e5d3"
     }
-  ]
+  ],
+  "viewports": [
+    {
+      "viewport": "desktop_dark",
+      "width": 1280,
+      "height": 800,
+      "metrics": {
+        "theme": "dark",
+        "innerWidth": 1280,
+        "scrollWidth": 1280,
+        "bgColor": "rgb(11, 15, 23)",
+        "headerFilter": "none",
+        "themeBtnFilter": "none",
+        "firstSettingY": 254.5,
+        "blurredEls": []
+      }
+    },
+    {
+      "viewport": "desktop_light",
+      "width": 1280,
+      "height": 800,
+      "metrics": {
+        "theme": "light",
+        "innerWidth": 1280,
+        "scrollWidth": 1280,
+        "bgColor": "rgb(244, 246, 249)",
+        "headerFilter": "none",
+        "themeBtnFilter": "none",
+        "firstSettingY": 254.5,
+        "blurredEls": []
+      }
+    },
+    {
+      "viewport": "wide_dark",
+      "width": 1920,
+      "height": 1080,
+      "metrics": {
+        "theme": "dark",
+        "innerWidth": 1920,
+        "scrollWidth": 1920,
+        "bgColor": "rgb(11, 15, 23)",
+        "headerFilter": "none",
+        "themeBtnFilter": "none",
+        "firstSettingY": 254.5,
+        "blurredEls": []
+      }
+    },
+    {
+      "viewport": "tablet_dark",
+      "width": 768,
+      "height": 1024,
+      "metrics": {
+        "theme": "dark",
+        "innerWidth": 768,
+        "scrollWidth": 768,
+        "bgColor": "rgb(11, 15, 23)",
+        "headerFilter": "none",
+        "themeBtnFilter": "none",
+        "firstSettingY": 360.5,
+        "blurredEls": []
+      }
+    },
+    {
+      "viewport": "mobile_dark",
+      "width": 360,
+      "height": 780,
+      "metrics": {
+        "theme": "dark",
+        "innerWidth": 360,
+        "scrollWidth": 360,
+        "bgColor": "rgb(11, 15, 23)",
+        "headerFilter": "none",
+        "themeBtnFilter": "none",
+        "firstSettingY": 414.5,
+        "blurredEls": []
+      }
+    },
+    {
+      "viewport": "mobile_light",
+      "width": 360,
+      "height": 780,
+      "metrics": {
+        "theme": "light",
+        "innerWidth": 360,
+        "scrollWidth": 360,
+        "bgColor": "rgb(244, 246, 249)",
+        "headerFilter": "none",
+        "themeBtnFilter": "none",
+        "firstSettingY": 414.5,
+        "blurredEls": []
+      }
+    }
+  ],
+  "screenshots": [
+    "01_main_dark.png",
+    "02_main_light.png",
+    "03_wide_dark.png",
+    "04_tablet_dark.png",
+    "05_mobile_dark.png",
+    "06_mobile_light.png",
+    "07_plan_drawer.png",
+    "08_cleanup.png",
+    "09_tooling.png"
+  ],
+  "consoleErrors": 0,
+  "pageErrors": 0
 }

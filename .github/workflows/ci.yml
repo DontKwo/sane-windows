@@ -2,304 +2,138 @@ name: CI & Release
 
 on:
   push:
-    branches:
-      - main
-    tags:
-      - "v*"
+    branches: [main]
+    tags: ["v*"]
   pull_request:
-    branches:
-      - main
-  workflow_dispatch:
+    branches: [main]
 
 permissions:
   contents: write
-  id-token: write
-  attestations: write
-  pages: write
+  security-events: write
+  actions: read
 
 jobs:
   lint:
-    name: Strict Linter & Link Audit
-    runs-on: ubuntu-latest
+    uses: DontKwo/ai-dev-tools/.github/workflows/reusable-lint.yml@main
+
+  build-and-test:
+    name: Windows Build & Verification
+    runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
+        uses: actions/checkout@v4
 
-      - name: Checkout ai-dev-tools
-        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          repository: DontKwo/ai-dev-tools
-          ref: 39794340f908eac09a370ee96d55db7fd3cc276e
-          path: .toolchain/ai-dev-tools
+          node-version: "22"
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v7
+      - name: Build Astryx frontend
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: Set up Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run Rust unit & parity tests
+        run: cargo test --workspace
+
+      - name: Build release binaries
+        run: cargo build --workspace --release
+
+      - name: Verify host self-test & CLI flags
+        shell: pwsh
+        run: |
+          $exe = ".\target\release\SaneWindows-Windows.exe"
+          $out = (& $exe --self-test | Out-String).Trim()
+          Write-Host $out
+          if ($out -notmatch "SELF_TEST_OK sane-windows") { exit 1 }
+          .\target\release\sane-windows-cli.exe --what-if | Out-Null
+
+      - name: Set up Python & uv
+        uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.12"
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v7
+      - name: Install Playwright Chromium
+        run: uv run --no-project --with playwright playwright install chromium
 
-      - name: Run strict linter audit
-        run: |
-          if ! uv run --no-project python .toolchain/ai-dev-tools/scripts/ai_linter.py . --level strict --full; then
-            cat .toolchain/ai-dev-tools/scripts/lint_report_*.txt || true
-            exit 1
-          fi
+      - name: Run Playwright UI & theme checks
+        run: uv run --no-project --with pytest --with playwright pytest tests/ui/test_gui.py -v
 
-      - name: Run documentation link audit
-        run: |
-          uv run --no-project python .toolchain/ai-dev-tools/scripts/link_checker.py .
-
-  test:
-    name: Automated Test Suite
-    needs: lint
-    runs-on: windows-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Pester on Windows PowerShell 5.1
-        shell: powershell
-        run: .\scripts\run_tests.ps1
-
-      - name: Pester on PowerShell 7
+      - name: Prepare release payload
         shell: pwsh
-        run: ./scripts/run_tests.ps1
-
-      - name: Dry runs
-        shell: powershell
         run: |
-          .\setup.ps1 -WhatIf
-          .\setup.ps1 -ConfigPath .\profiles\developer.yaml -WhatIf
-          .\clean-storage.ps1 -WhatIf
+          New-Item -ItemType Directory -Force -Path dist-release | Out-Null
+          Copy-Item .\target\release\SaneWindows-Windows.exe dist-release\SaneWindows-Windows.exe
+          Copy-Item .\target\release\sane-windows-cli.exe dist-release\sane-windows-cli.exe
+          Get-FileHash dist-release\SaneWindows-Windows.exe, dist-release\sane-windows-cli.exe -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content -Path dist-release\SHA256SUMS.txt -Encoding ascii
 
-  roundtrip:
-    name: Apply & Revert Round Trip
-    needs: test
-    runs-on: windows-latest
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: dist-release/*
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ["rust", "javascript-typescript", "python"]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
-      - name: Apply the default config, then revert it
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          function Get-Plan([string]$Name) {
-            $path = Join-Path $env:RUNNER_TEMP $Name
-            powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -PlanJson $path | Out-Host
-            if ($LASTEXITCODE -ne 0) { throw "plan failed: $Name" }
-            return (Get-Content $path -Raw | ConvertFrom-Json)
-          }
-          function Get-Key($Plan) {
-            return ((@($Plan.changes) | ForEach-Object { $_.category + '.' + $_.setting + '=' + $_.current } | Sort-Object) -join ';')
-          }
-          $before = Get-Plan 'before.json'
-          if (@($before.changes).Count -eq 0) { throw 'Nothing to apply on this runner. The round trip proves nothing.' }
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Yes -NoExplorerRestart | Out-Host
-          if ($LASTEXITCODE -ne 0) { throw 'apply failed' }
-          $applied = Get-Plan 'applied.json'
-          if (@($applied.changes).Count -ne 0) { throw ('Still pending after apply: ' + (Get-Key $applied)) }
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Revert -NoExplorerRestart | Out-Host
-          if ($LASTEXITCODE -ne 0) { throw "revert exit code $LASTEXITCODE" }
-          $after = Get-Plan 'after.json'
-          if ((Get-Key $before) -ne (Get-Key $after)) { throw ("Revert did not restore the original state.`nwant: " + (Get-Key $before) + "`ngot:  " + (Get-Key $after)) }
-          "Round trip OK: $(@($before.changes).Count) change(s) applied and reverted."
-
-  build:
-    name: Build & Self-Test Artifacts
-    needs: test
-    runs-on: windows-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
         with:
-          fetch-depth: 0
-          fetch-tags: true
+          languages: ${{ matrix.language }}
+          build-mode: none
 
-      - name: Resolve version for the executable
-        id: ver
-        shell: python
-        run: |
-          import os, re, subprocess
-          subprocess.run(["git", "fetch", "--tags", "--force"], check=False)
-          def parse(s):
-              m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)$", s.strip())
-              return tuple(int(x) for x in m.groups()) if m else None
-          def tags(*args):
-              out = subprocess.check_output(["git", "tag", *args, "--list", "v*"], text=True).splitlines()
-              return [v for v in (parse(t) for t in out) if v]
-          ref = os.environ.get("GITHUB_REF", "")
-          existing, at_head = tags(), tags("--points-at", "HEAD")
-          if ref.startswith("refs/tags/v") and parse(ref[len("refs/tags/"):]):
-              target = parse(ref[len("refs/tags/"):])
-          elif at_head:
-              target = max(at_head)
-          elif existing:
-              top = max(existing)
-              target = (top[0], top[1], top[2] + 1)
-          else:
-              target = (0, 1, 0)
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
-              fh.write("version=%d.%d.%d\n" % target)
-
-      - name: Build and self-test
-        shell: powershell
-        run: |
-          .\scripts\build_desktop_exe.ps1 -Version "${{ steps.ver.outputs.version }}"
-          .\build\SaneWindows-Windows.exe --self-test | Out-Host
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v7
-
-      - name: Browser tests
-        shell: pwsh
-        run: uv run --no-project --with pytest --with playwright python -m pytest tests/ui -q
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v7
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
         with:
-          name: build-windows
-          path: build/SaneWindows-Windows.exe
-          if-no-files-found: error
+          category: "/language:${{ matrix.language }}"
 
   release:
-    name: Publish Semantic Release
-    needs: [build, roundtrip]
+    name: Publish Windows Release
+    needs: [lint, build-and-test, codeql]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
         with:
-          fetch-depth: 0
-          fetch-tags: true
+          name: windows-release
+          path: dist-release
 
-      - name: Download build artifacts
-        uses: actions/download-artifact@v8
-        with:
-          path: artifacts
-
-      - name: Collect release assets
+      - name: Determine release tag
+        id: tag
         run: |
-          mkdir -p release-dist
-          find artifacts -type f -exec cp {} release-dist/ \;
-
-      - name: Resolve auto-incrementing vX.Y.Z release tag
-        id: version
-        run: |
-          python3 -c '
-          import os, re, subprocess
-          subprocess.run(["git", "fetch", "--tags", "--force"], check=True)
-          def parse_ver(s):
-              m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)$", s.strip())
-              return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
-          raw_tags = subprocess.check_output(["git", "tag", "--list", "v*"], text=True).splitlines()
-          existing = {t.strip() for t in raw_tags if t.strip()}
-          parsed = [parse_ver(t) for t in existing]
-          parsed = [v for v in parsed if v]
-          ref = os.environ.get("GITHUB_REF", "")
-          head_tags = [parse_ver(t) for t in subprocess.check_output(["git", "tag", "--points-at", "HEAD", "--list", "v*"], text=True).splitlines()]
-          head_tags = [v for v in head_tags if v]
-          if ref.startswith("refs/tags/v"):
-              target = parse_ver(ref[len("refs/tags/"):]) or (0, 1, 0)
-          elif head_tags:
-              target = sorted(head_tags)[-1]
-          else:
-              highest = max(parsed) if parsed else (0, 1, 0)
-              candidate = f"v{highest[0]}.{highest[1]}.{highest[2]}"
-              if candidate in existing:
-                  highest = (highest[0], highest[1], highest[2] + 1)
-              target = highest
-          tag = f"v{target[0]}.{target[1]}.{target[2]}"
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
-              fh.write(f"tag={tag}\n")
-          print(f"Resolved tag={tag}")
-          '
-
-      - name: Checksums
-        run: |
-          cd release-dist
-          sha256sum * > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-
-      - name: SBOM
-        uses: anchore/sbom-action@v0
-        with:
-          path: .
-          format: spdx-json
-          output-file: release-dist/SaneWindows-sbom.spdx.json
-          upload-artifact: false
-
-      - name: Attest build provenance
-        uses: actions/attest-build-provenance@v4
-        with:
-          subject-path: "release-dist/*"
-
-      - name: Tag commit on main
-        if: startsWith(github.ref, 'refs/heads/main')
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -f "${{ steps.version.outputs.tag }}" "${{ github.sha }}"
-          git push -f origin "${{ steps.version.outputs.tag }}"
+          VERSION=$(grep '^version =' Cargo.toml | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "name=v${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: "SaneWindows ${{ steps.version.outputs.tag }}"
-          target_commitish: ${{ github.sha }}
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: Sane Windows ${{ steps.tag.outputs.name }}
           prerelease: false
           make_latest: true
-          generate_release_notes: true
           files: |
-            release-dist/*
-
-  update-screenshots:
-    name: Refresh Out-of-Sync Screenshots
-    needs: [test, build]
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor != 'github-actions[bot]' && !contains(github.event.head_commit.message, '[skip ci]')) || github.event_name == 'workflow_dispatch'
-    permissions:
-      contents: write
-    runs-on: windows-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          ref: main
-
-      - name: Checkout ai-dev-tools
-        uses: actions/checkout@v7
-        with:
-          repository: DontKwo/ai-dev-tools
-          ref: 39794340f908eac09a370ee96d55db7fd3cc276e
-          path: .toolchain/ai-dev-tools
-
-      - name: Download build artifacts
-        uses: actions/download-artifact@v8
-        with:
-          name: build-windows
-          path: build
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v7
-
-      - name: Capture and sync changed PNGs
-        shell: pwsh
-        run: |
-          $shotDir = Join-Path $env:RUNNER_TEMP "sw-shots"
-          uv run --no-project --with playwright python scripts/capture_screenshots.py --exe build/SaneWindows-Windows.exe --out-dir "$shotDir"
-          uv run --no-project --with pillow python .toolchain/ai-dev-tools/scripts/capture_screenshots.py --sync-dir "$shotDir" assets/screenshots --threshold 2.0
-          if (git status --porcelain assets/screenshots) {
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add assets/screenshots
-            git commit -m "chore(screenshots): refresh app screenshots [skip ci]"
-            git pull --rebase origin main
-            git push origin HEAD:main
-          }
+            dist-release/SaneWindows-Windows.exe
+            dist-release/sane-windows-cli.exe
+            dist-release/SHA256SUMS.txt
+          generate_release_notes: true
