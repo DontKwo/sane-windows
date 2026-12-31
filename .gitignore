@@ -1,0 +1,44 @@
+# Snapshots contain local system state dumps
+snapshots/*.json
+!snapshots/.gitkeep
+
+# Build outputs
+build/
+__pycache__/
+*.py[cod]
+
+# Exported configs
+config.exported.yaml
+
+# GUI preferences written next to a --workspace folder
+ui-prefs.json
+
+# Temporary debugging scripts
+test_*.ps1
+patch.*
+*.tmp
+
+# Orchestrator state
+.orchestrator_state.json
+
+# Logs
+*.log
+
+# Linter cache & reports
+.ai_context_index.sqlite*
+.triage/
+.ai_checkpoints/
+.pi/
+.lint_cache.json
+lint_report*.txt
+
+# Sensitive patterns
+.env
+secrets.json
+
+dist/
+target/
+node_modules/
+ui/dist/
+.pytest_cache/
+.ruff_cache/

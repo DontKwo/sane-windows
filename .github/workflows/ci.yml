@@ -1,0 +1,164 @@
+name: CI & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  security-events: write
+  actions: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    uses: DontKwo/ai-dev-tools/.github/workflows/reusable-lint.yml@main
+
+  build-and-test:
+    name: Windows Build & Verification
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Build Astryx frontend
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: Set up Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Run Rust unit & parity tests
+        env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: "true"
+        run: cargo test --workspace
+
+      - name: Build release binaries
+        env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: "true"
+        run: cargo build --workspace --release --bins
+
+      - name: Verify host self-test & CLI flags
+        shell: pwsh
+        run: |
+          $exe = ".\target\release\SaneWindows-Windows.exe"
+          $out = (& $exe --self-test | Out-String).Trim()
+          Write-Host $out
+          if ($out -notmatch "SELF_TEST_OK sane-windows") { exit 1 }
+          .\target\release\sane-windows-cli.exe --what-if | Out-Null
+
+      - name: Set up Python & uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Cache Playwright Chromium
+        id: pw-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/AppData/Local/ms-playwright
+          key: pw-windows-chromium
+
+      - name: Install Playwright Chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: uv run --no-project --with playwright playwright install chromium
+
+      - name: Run Playwright UI & theme checks
+        run: uv run --no-project --with pytest --with playwright pytest tests/ui/test_gui.py -v
+
+      - name: Prepare release payload
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-release | Out-Null
+          Copy-Item .\target\release\SaneWindows-Windows.exe dist-release\SaneWindows-Windows.exe
+          Copy-Item .\target\release\sane-windows-cli.exe dist-release\sane-windows-cli.exe
+          Get-FileHash dist-release\SaneWindows-Windows.exe, dist-release\sane-windows-cli.exe -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content -Path dist-release\SHA256SUMS.txt -Encoding ascii
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-release
+          path: dist-release/*
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ["rust", "javascript-typescript", "python"]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"
+
+  release:
+    name: Publish Windows Release
+    needs: [lint, build-and-test, codeql]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-release
+          path: dist-release
+
+      - name: Determine release tag
+        id: tag
+        run: |
+          VERSION=$(grep '^version =' Cargo.toml | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "name=v${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: Sane Windows ${{ steps.tag.outputs.name }}
+          prerelease: false
+          make_latest: true
+          files: |
+            dist-release/SaneWindows-Windows.exe
+            dist-release/sane-windows-cli.exe
+            dist-release/SHA256SUMS.txt
+          generate_release_notes: true
